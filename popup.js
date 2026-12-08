@@ -204,6 +204,10 @@ async function pageThumb(tab) {
 }
 
 const BUSY = ['queued', 'downloading', 'merging', 'saving'];
+// Errors that come from the stream itself: a retry gets the same result, so no retry button.
+// Network errors (HTTP status, timeouts) and an interrupted save can be retried.
+const FINAL_ERRORS = new Set(['errNotM3u8', 'errEncrypted', 'errByteRange', 'errNoSegments', 'errNoH264', 'errLive', 'errSeparateAudio']
+  .map((k) => 'i18n:' + k));
 
 // Bar width and text for one job record.
 function jobStatus(job) {
@@ -274,7 +278,7 @@ function renderJob(key, job) {
   row.querySelector('.bar span').style.width = pct.toFixed(1) + '%';
   row.querySelector('.ptext').textContent = text;
   row.querySelector('.cancel').hidden = !BUSY.includes(job.state);
-  row.querySelector('.retry').hidden = job.state !== 'error';
+  row.querySelector('.retry').hidden = job.state !== 'error' || FINAL_ERRORS.has(job.error);
   const show = row.querySelector('.show');
   show.hidden = !(job.state === 'done' && job.downloadId);
   show.onclick = () => chrome.downloads.show(job.downloadId);
