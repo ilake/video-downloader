@@ -1,9 +1,9 @@
 {
   "extName": {
-    "message": "かんたん動画ダウンローダー"
+    "message": "かんたん動画ダウンローダー – m3u8・DASH を MP4 に"
   },
   "extDesc": {
-    "message": "動画を再生してダウンロードを押すだけで、MP4 ファイルが 1 つ手に入ります。"
+    "message": "動画を再生してダウンロードを押すだけで MP4 が 1 つ手に入ります。HLS（m3u8）と DASH（mpd）のストリームを 1 つのファイルにまとめます。"
   },
   "secDownloads": {
     "message": "ダウンロード"
