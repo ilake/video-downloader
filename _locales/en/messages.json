@@ -85,5 +85,23 @@
   },
   "btnShowFile": {
     "message": "Show in folder"
+  },
+  "errLive": {
+    "message": "This is a live stream. Only finished videos can be saved."
+  },
+  "errSeparateAudio": {
+    "message": "The sound of this video is in a separate stream. Not supported yet."
+  },
+  "warnAds": {
+    "message": "Skipped $1 as ads. Check that the video is complete."
+  },
+  "warnLength": {
+    "message": "Length $1, expected $2. Some parts may be missing."
+  },
+  "emptyDashTitle": {
+    "message": "This site uses a format that is not supported"
+  },
+  "emptyDashHint": {
+    "message": "The video here is DASH (.mpd). Only HLS and video files can be saved."
   }
 }

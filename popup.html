@@ -15,6 +15,7 @@
     --accent-soft: #e3ecfe;
     --ok: #16a34a;
     --err: #dc2626;
+    --warn: #b45309;
     --track: #e5e8ee;
     --thumb-bg: #1b1d22;
     --radius: 12px;
@@ -33,6 +34,7 @@
       --accent-soft: #1e2a44;
       --ok: #22c55e;
       --err: #f87171;
+      --warn: #fbbf24;
       --track: #2d3038;
       --thumb-bg: #0d0e11;
     }
@@ -133,8 +135,10 @@
   .progress.queued .bar span { width: 0 !important; }
   .progress.done .bar span { background: var(--ok); }
   .progress.error .bar span { background: var(--err); }
+  .progress.warn .bar span { background: var(--warn); }
   .ptext { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .progress.done .ptext { color: var(--ok); }
+  .progress.warn .ptext { color: var(--warn); white-space: normal; overflow-wrap: anywhere; }
   .progress.error .ptext { color: var(--err); white-space: normal; overflow-wrap: anywhere; }
   .jbtns { flex: none; display: flex; gap: 2px; }
   .icon {

@@ -2,8 +2,14 @@ const listEl = document.getElementById('list');
 
 // ---- i18n: texts come from _locales/<lang>/messages.json ----
 const t = (key, ...args) => chrome.i18n.getMessage(key, args.map(String)) || key;
-// Errors and notes from the worker may be "i18n:<key>"; anything else (HTTP errors) shows as is.
-const tr = (s) => (s && s.startsWith('i18n:') ? t(s.slice(5)) : s || '');
+// Errors and notes from the worker may be "i18n:<key>" or "i18n:<key>|<arg>|<arg>";
+// anything else (HTTP errors) shows as is.
+const tr = (s) => {
+  if (!s || !s.startsWith('i18n:')) return s || '';
+  const [key, ...args] = s.slice(5).split('|');
+  return t(key, ...args);
+};
+const notesOf = (job) => [].concat(job.note || []).filter(Boolean); // old records hold one string
 document.documentElement.lang = chrome.i18n.getUILanguage();
 for (const el of document.querySelectorAll('[data-i18n]')) el.textContent = t(el.dataset.i18n);
 
@@ -210,7 +216,7 @@ function jobStatus(job) {
     }
     case 'merging': return { pct: 96, text: t('stateMerging') };
     case 'saving': return { pct: 98, text: t('stateSaving') };
-    case 'done': return { pct: 100, text: [t('stateDone'), tr(job.note)].filter(Boolean).join(' · ') };
+    case 'done': return { pct: 100, text: [t('stateDone'), ...notesOf(job).map(tr)].join(' · ') };
     default: return { pct: 100, text: t('stateFailed', tr(job.error)) };
   }
 }
@@ -264,7 +270,7 @@ function renderJob(key, job) {
     }).catch(() => {});
   }
   const { pct, text } = jobStatus(job);
-  row.querySelector('.progress').className = 'progress ' + job.state;
+  row.querySelector('.progress').className = 'progress ' + job.state + (job.state === 'done' && notesOf(job).length ? ' warn' : '');
   row.querySelector('.bar span').style.width = pct.toFixed(1) + '%';
   row.querySelector('.ptext').textContent = text;
   row.querySelector('.cancel').hidden = !BUSY.includes(job.state);
@@ -310,7 +316,8 @@ async function main() {
   // DASH cannot be downloaded yet: do not list it.
   const usable = items.filter((item) => item.kind !== 'dash');
   if (!usable.length) {
-    showEmpty('emptyTitle', 'emptyHint');
+    if (items.length) showEmpty('emptyDashTitle', 'emptyDashHint'); // found videos, but only DASH
+    else showEmpty('emptyTitle', 'emptyHint');
     return;
   }
 

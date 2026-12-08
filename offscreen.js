@@ -23,14 +23,24 @@ function parse(text, base) {
   let init = null;
   let encrypted = false;
   let byteRange = false;
-  let separateAudio = false;
-  let duration = 0;
+  const audioGroups = {}; // GROUP-ID -> { uri: renditions with their own playlist, muxed: renditions inside the video }
+  const durs = []; // seconds of each segment
+  let ended = false;
+  let vod = false;
+  let segDur = 0;
   for (const line of lines) {
     if (line.startsWith('#EXT-X-STREAM-INF:')) {
       pendingVariant = attrs(line.slice(18));
     } else if (line.startsWith('#EXT-X-MEDIA:')) {
       const a = attrs(line.slice(13));
-      if (a.TYPE === 'AUDIO' && a.URI) separateAudio = true;
+      if (a.TYPE === 'AUDIO') {
+        const g = (audioGroups[a['GROUP-ID']] ||= { uri: 0, muxed: 0 });
+        if (a.URI) g.uri++; else g.muxed++;
+      }
+    } else if (line.startsWith('#EXT-X-ENDLIST')) {
+      ended = true;
+    } else if (line.startsWith('#EXT-X-PLAYLIST-TYPE:')) {
+      vod = line.slice(21) === 'VOD';
     } else if (line.startsWith('#EXT-X-KEY:')) {
       const a = attrs(line.slice(11));
       if (a.METHOD && a.METHOD !== 'NONE') encrypted = true;
@@ -39,18 +49,27 @@ function parse(text, base) {
     } else if (line.startsWith('#EXT-X-BYTERANGE')) {
       byteRange = true;
     } else if (line.startsWith('#EXTINF:')) {
-      duration += parseFloat(line.slice(8)) || 0;
+      segDur = parseFloat(line.slice(8)) || 0;
     } else if (!line.startsWith('#')) {
       const url = new URL(line, base).href;
       if (pendingVariant) {
-        variants.push({ url, bw: Number(pendingVariant.BANDWIDTH) || 0, res: pendingVariant.RESOLUTION || '' });
+        variants.push({ url, bw: Number(pendingVariant.BANDWIDTH) || 0, res: pendingVariant.RESOLUTION || '', audio: pendingVariant.AUDIO });
         pendingVariant = null;
       } else {
         segments.push(url);
+        durs.push(segDur);
+        segDur = 0;
       }
     }
   }
-  return { variants, segments, init, encrypted, byteRange, separateAudio, duration };
+  // Audio in its own playlist only, none inside the video: we would save a silent file.
+  for (const v of variants) {
+    const g = audioGroups[v.audio];
+    v.separateAudio = Boolean(g && g.uri && !g.muxed);
+  }
+  // No end tag: a live stream. The playlist lists only the last few segments.
+  const live = !ended && !vod;
+  return { variants, segments, durs, init, encrypted, byteRange, live };
 }
 
 async function get(url, as, signal) {
@@ -77,9 +96,9 @@ function dropAds(segments) {
   const counts = {};
   for (const u of segments) counts[dir(u)] = (counts[dir(u)] || 0) + 1;
   const [main, n] = Object.entries(counts).sort((a, b) => b[1] - a[1])[0];
-  if (n === segments.length || n / segments.length < 0.8) return { segments, dropped: 0 };
-  const kept = segments.filter((u) => dir(u) === main);
-  return { segments: kept, dropped: segments.length - kept.length };
+  if (n === segments.length || n / segments.length < 0.8) return { keep: segments.map(() => true), dropped: 0 };
+  const keep = segments.map((u) => dir(u) === main);
+  return { keep, dropped: segments.length - keep.filter(Boolean).length };
 }
 
 const send = (msg) => chrome.runtime.sendMessage(msg).catch(() => {});
@@ -91,6 +110,13 @@ function progress(job, data) {
   if (data.state === 'downloading' && data.done < data.total && now - (lastReport[job] || 0) < 400) return;
   lastReport[job] = now;
   send({ type: 'progress', job, data });
+}
+
+// Seconds as h:mm:ss or m:ss, for warning texts.
+function clock(sec) {
+  sec = Math.round(sec);
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = String(sec % 60).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`;
 }
 
 const hostsOf = (urls) => [...new Set(urls.map((u) => new URL(u).hostname))];
@@ -161,16 +187,27 @@ async function runJob({ job, src, referer, title }, signal) {
   let mediaUrl = src;
   let pl = parse(await get(src, 'text', signal), src);
   if (pl.variants.length) {
-    mediaUrl = pl.variants.sort((a, b) => b.bw - a.bw)[0].url; // best quality
+    const best = pl.variants.sort((a, b) => b.bw - a.bw)[0]; // best quality
+    if (best.separateAudio) throw new Error('i18n:errSeparateAudio');
+    mediaUrl = best.url;
     await send({ type: 'referer', job, referer, hosts: hostsOf([src, mediaUrl]) });
     pl = parse(await get(mediaUrl, 'text', signal), mediaUrl);
   }
   if (pl.encrypted) throw new Error('i18n:errEncrypted');
   if (pl.byteRange) throw new Error('i18n:errByteRange');
   if (!pl.segments.length) throw new Error('i18n:errNoSegments');
+  if (pl.live) throw new Error('i18n:errLive');
   const ads = dropAds(pl.segments);
-  pl.segments = ads.segments;
-  const adsSkipped = ads.dropped; // the popup shows this count
+  const sum = (a) => a.reduce((x, y) => x + y, 0);
+  const allSeconds = sum(pl.durs);
+  const adSeconds = sum(pl.durs.filter((_, i) => !ads.keep[i]));
+  pl.segments = pl.segments.filter((_, i) => ads.keep[i]);
+  const expected = allSeconds - adSeconds; // length the saved file must have
+  const adsSkipped = ads.dropped;
+  // Warnings for a file that saved but may be wrong. The popup shows them in amber.
+  const notes = [];
+  // Real ads are short. A large cut means the "ad" check may have removed part of the show.
+  if (adSeconds > 0.1 * allSeconds) notes.push(`i18n:warnAds|${clock(adSeconds)}`);
   await send({ type: 'referer', job, referer, hosts: hostsOf([src, mediaUrl, ...pl.segments, ...(pl.init ? [pl.init] : [])]) });
 
   const root = await opfsReady;
@@ -213,10 +250,14 @@ async function runJob({ job, src, referer, title }, signal) {
     }, signal);
     signal.throwIfAborted();
 
-    let parts, ext = 'mp4', type = 'video/mp4', note = '';
+    let parts, ext = 'mp4', type = 'video/mp4';
     if (mode === 'mp4') {
       progress(job, { state: 'merging' });
       const end = remuxer.finish();
+      // Missing segments or a broken merge make the file shorter or longer than the playlist says.
+      if (expected && Math.abs(end.seconds - expected) > Math.max(3, 0.02 * expected)) {
+        notes.push(`i18n:warnLength|${clock(end.seconds)}|${clock(expected)}`);
+      }
       await writeAll(files.video, end.video);
       await writeAll(files.audio, end.audio);
       await closeAll();
@@ -224,12 +265,12 @@ async function runJob({ job, src, referer, title }, signal) {
     } else {
       await closeAll();
       parts = [await files.raw.handle.getFile()];
-      if (!pl.init) { ext = 'ts'; type = 'video/mp2t'; note = 'i18n:noteTs'; }
+      if (!pl.init) { ext = 'ts'; type = 'video/mp2t'; notes.push('i18n:noteTs'); }
     }
     // Files from OPFS are read from disk when Chrome saves the Blob.
     const url = URL.createObjectURL(new Blob(parts, { type }));
     jobFiles.set(url, names);
-    await send({ type: 'save', job, url, filename: `${title}.${ext}`, note });
+    await send({ type: 'save', job, url, filename: `${title}.${ext}`, note: notes });
   } catch (e) {
     await closeAll();
     await removeFiles(names);

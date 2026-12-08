@@ -85,5 +85,23 @@
   },
   "btnShowFile": {
     "message": "フォルダで表示"
+  },
+  "errLive": {
+    "message": "ライブ配信です。終了した動画だけ保存できます。"
+  },
+  "errSeparateAudio": {
+    "message": "この動画の音声は別のストリームにあります。まだ対応していません。"
+  },
+  "warnAds": {
+    "message": "$1 を広告としてスキップしました。動画が欠けていないか確認してください。"
+  },
+  "warnLength": {
+    "message": "長さ $1（本来は $2）。一部が欠けている可能性があります。"
+  },
+  "emptyDashTitle": {
+    "message": "このサイトの動画形式には対応していません"
+  },
+  "emptyDashHint": {
+    "message": "この動画は DASH（.mpd）です。保存できるのは HLS と通常の動画ファイルだけです。"
   }
 }

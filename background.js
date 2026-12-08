@@ -144,7 +144,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     const params = { job: msg.job, src: msg.src, referer: msg.referer, title: msg.title };
     updateJob(msg.job, {
       title: msg.title, thumb: msg.thumb || '', state: 'queued', queuedAt: Date.now(), params,
-      done: 0, total: 0, ads: 0, name: '', note: '', error: '',
+      done: 0, total: 0, ads: 0, name: '', note: [], error: '',
     }, true).then(pump);
     return;
   }

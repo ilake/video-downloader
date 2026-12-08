@@ -85,5 +85,23 @@
   },
   "btnShowFile": {
     "message": "在文件夹中显示"
+  },
+  "errLive": {
+    "message": "这是直播，只能保存已结束的视频。"
+  },
+  "errSeparateAudio": {
+    "message": "这个视频的声音单独存放，还不支持。"
+  },
+  "warnAds": {
+    "message": "跳过了 $1 的广告，请确认视频是完整的。"
+  },
+  "warnLength": {
+    "message": "时长 $1，应该是 $2，可能缺少片段。"
+  },
+  "emptyDashTitle": {
+    "message": "这个网站的视频格式还不支持"
+  },
+  "emptyDashHint": {
+    "message": "这里的视频是 DASH（.mpd），目前只能保存 HLS 和普通视频文件。"
   }
 }

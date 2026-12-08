@@ -412,7 +412,7 @@ function createTsRemuxer() {
     const headSize = ftyp.length + build(0, 0).length + 16;
     const moov = build(headSize, headSize + vBytes);
     const mdatHeader = Uint8Array.from([...u32(1), ...str('mdat'), ...u64(16 + vBytes + aBytes)]);
-    return { head: concatBytes([ftyp, moov, mdatHeader], headSize), width, height, hasAudio };
+    return { head: concatBytes([ftyp, moov, mdatHeader], headSize), width, height, hasAudio, seconds: movieDur / CLOCK };
   }
 
   return {

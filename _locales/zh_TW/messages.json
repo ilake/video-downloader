@@ -85,5 +85,23 @@
   },
   "btnShowFile": {
     "message": "在資料夾中顯示"
+  },
+  "errLive": {
+    "message": "這是直播，只能存已結束的影片。"
+  },
+  "errSeparateAudio": {
+    "message": "這個影片的聲音另外放，還不支援。"
+  },
+  "warnAds": {
+    "message": "略過了 $1 的廣告，請確認影片是完整的。"
+  },
+  "warnLength": {
+    "message": "片長 $1，應該是 $2，可能少了片段。"
+  },
+  "emptyDashTitle": {
+    "message": "這個網站的影片格式還不支援"
+  },
+  "emptyDashHint": {
+    "message": "這裡的影片是 DASH（.mpd），目前只能存 HLS 和一般影片檔。"
   }
 }
