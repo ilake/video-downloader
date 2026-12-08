@@ -1,0 +1,380 @@
+const listEl = document.getElementById('list');
+
+function fmtSize(n) {
+  if (!n) return '';
+  const u = ['B', 'KB', 'MB', 'GB'];
+  let i = 0;
+  while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+  return n.toFixed(i ? 1 : 0) + ' ' + u[i];
+}
+
+function fmtDuration(sec) {
+  if (!sec || !isFinite(sec)) return '';
+  sec = Math.round(sec);
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+  const p = (n) => String(n).padStart(2, '0');
+  return h ? `${p(h)}:${p(m)}:${p(s)}` : `${p(m)}:${p(s)}`;
+}
+
+function safeName(s) {
+  return (s || 'video').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim().slice(0, 120) || 'video';
+}
+
+function extOf(item) {
+  const m = new URL(item.url).pathname.match(/\.([a-z0-9]{2,4})$/i);
+  if (m) return m[1].toLowerCase();
+  const t = item.type || '';
+  if (t.includes('webm')) return 'webm';
+  if (t.includes('mpeg') && t.startsWith('audio')) return 'mp3';
+  return 'mp4';
+}
+
+async function getText(url) {
+  return (await fetch(url, { credentials: 'include' })).text();
+}
+
+// Length of a media playlist in seconds, and its first real segment. Segments outside the main folder are ads (see dropAds in hls.js).
+function playlistSeconds(text, base) {
+  const segs = [];
+  let dur = 0;
+  for (const raw of text.split(/\r?\n/)) {
+    const l = raw.trim();
+    if (l.startsWith('#EXTINF:')) dur = parseFloat(l.slice(8)) || 0;
+    else if (l && !l.startsWith('#')) {
+      const u = new URL(l, base).href;
+      segs.push({ url: u, dir: u.slice(0, u.lastIndexOf('/')), dur });
+    }
+  }
+  const counts = {};
+  for (const s of segs) counts[s.dir] = (counts[s.dir] || 0) + 1;
+  const main = Object.entries(counts).sort((a, b) => b[1] - a[1])[0];
+  const keep = main && main[1] / segs.length >= 0.8 ? segs.filter((s) => s.dir === main[0]) : segs;
+  return { seconds: keep.reduce((a, s) => a + s.dur, 0), firstSegment: keep[0]?.url, fmp4: text.includes('#EXT-X-MAP') };
+}
+
+// Read each HLS playlist once: quality variants and length.
+// The player also loads one variant, so hide variants whose master is in the list.
+async function readHls(items) {
+  const hidden = new Set();
+  await Promise.all(items.filter((x) => x.kind === 'hls').map(async (x) => {
+    try {
+      const text = await getText(x.url);
+      x.variants = [];
+      let inf = null;
+      for (const raw of text.split(/\r?\n/)) {
+        const l = raw.trim();
+        if (l.startsWith('#EXT-X-STREAM-INF:')) inf = l;
+        else if (l && !l.startsWith('#') && inf) {
+          const url = new URL(l, x.url).href;
+          const bw = Number((inf.match(/[:,]BANDWIDTH=(\d+)/) || [])[1]) || 0;
+          const h = (inf.match(/RESOLUTION=\d+x(\d+)/) || [])[1];
+          x.variants.push({ url, bw, label: h ? `${h}p` : `${(bw / 1e6).toFixed(1)} Mbps` });
+          hidden.add(url);
+          inf = null;
+        }
+      }
+      x.variants.sort((a, b) => b.bw - a.bw);
+      // Use the lowest quality for the thumbnail: smallest download.
+      const media = x.variants.length ? x.variants[x.variants.length - 1].url : x.url;
+      const info = playlistSeconds(media === x.url ? text : await getText(media), media);
+      x.seconds = info.seconds;
+      x.firstSegment = info.fmp4 ? null : info.firstSegment;
+    } catch { /* keep the item if the playlist cannot be read */ }
+  }));
+  return items.filter((x) => !hidden.has(x.url));
+}
+
+// Length of a direct media file, read from its metadata.
+function fileSeconds(url) {
+  return new Promise((resolve) => {
+    const v = document.createElement('video');
+    v.preload = 'metadata';
+    v.muted = true;
+    let settled = false;
+    const done = (d) => {
+      if (settled) return;
+      settled = true;
+      v.removeAttribute('src');
+      v.load();
+      resolve(d);
+    };
+    v.onloadedmetadata = () => done(v.duration);
+    v.onerror = () => done(0);
+    setTimeout(() => done(0), 5000);
+    v.src = url;
+  });
+}
+
+// Thumbnail from the stream itself: turn the first segment into a small MP4,
+// load it in a hidden video and draw one frame. The blob is same-origin, so the canvas stays readable.
+async function streamThumb(segmentUrl) {
+  const buf = await (await fetch(segmentUrl, { credentials: 'include' })).arrayBuffer();
+  const mp4 = tsToMp4([buf]);
+  if (!mp4) return '';
+  const url = URL.createObjectURL(mp4.blob);
+  try {
+    return await new Promise((resolve) => {
+      const v = document.createElement('video');
+      v.muted = true;
+      v.preload = 'auto';
+      v.onloadedmetadata = () => { v.currentTime = v.duration / 2; }; // middle of the segment: many videos start black
+      v.onseeked = () => {
+        const c = document.createElement('canvas');
+        c.width = 240;
+        c.height = 135;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#000';
+        ctx.fillRect(0, 0, 240, 135);
+        const fit = Math.min(240 / v.videoWidth, 135 / v.videoHeight);
+        const w = v.videoWidth * fit, h = v.videoHeight * fit;
+        ctx.drawImage(v, (240 - w) / 2, (135 - h) / 2, w, h);
+        resolve(c.toDataURL('image/jpeg', 0.8));
+      };
+      v.onerror = () => resolve('');
+      setTimeout(() => resolve(''), 8000);
+      v.src = url;
+    });
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+// Thumbnail fallback: a screenshot of the player area of the page (largest visible video or iframe).
+// Fallback: the page's og:image.
+async function pageThumb(tab) {
+  try {
+    const [{ result: r }] = await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      func: () => {
+        const els = [...document.querySelectorAll('video, iframe')]
+          .map((e) => e.getBoundingClientRect())
+          .filter((b) => b.width > 120 && b.height > 70 && b.bottom > 0 && b.top < innerHeight)
+          .sort((a, b) => b.width * b.height - a.width * a.height);
+        const b = els[0];
+        return {
+          rect: b && { x: Math.max(0, b.left), y: Math.max(0, b.top), w: Math.min(b.width, innerWidth), h: Math.min(b.height, innerHeight) },
+          vw: innerWidth,
+          og: document.querySelector('meta[property="og:image"]')?.content || '',
+        };
+      },
+    });
+    if (r.rect) {
+      const shot = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'jpeg', quality: 80 });
+      const img = await createImageBitmap(await (await fetch(shot)).blob());
+      const scale = img.width / r.vw; // screenshot pixels per CSS pixel
+      const canvas = document.createElement('canvas');
+      canvas.width = 240;
+      canvas.height = 135;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#000';
+      ctx.fillRect(0, 0, 240, 135);
+      const sw = r.rect.w * scale, sh = r.rect.h * scale;
+      const fit = Math.min(240 / sw, 135 / sh);
+      const dw = sw * fit, dh = sh * fit;
+      ctx.drawImage(img, r.rect.x * scale, r.rect.y * scale, sw, sh, (240 - dw) / 2, (135 - dh) / 2, dw, dh);
+      return canvas.toDataURL('image/jpeg', 0.8);
+    }
+    return r.og;
+  } catch {
+    return ''; // chrome:// pages and the web store block scripts
+  }
+}
+
+const BUSY = ['queued', 'downloading', 'merging', 'saving'];
+
+// Bar width and text for one job record.
+function jobStatus(job) {
+  switch (job.state) {
+    case 'queued': return { pct: 0, text: '排隊中' };
+    case 'downloading': return {
+      pct: job.total ? (job.done / job.total) * 95 : 0, // last 5% is merge + save
+      text: job.total ? `下載片段 ${job.done} / ${job.total}${job.adNote || ''}` : '讀取播放清單…',
+    };
+    case 'merging': return { pct: 96, text: '合併成 MP4…' };
+    case 'saving': return { pct: 98, text: '存檔中…' };
+    case 'done': return { pct: 100, text: `完成：${job.name}${job.note ? '（' + job.note + '）' : ''}` };
+    default: return { pct: 100, text: '失敗：' + (job.error || '') };
+  }
+}
+
+// Download button of a detected item: busy while its job runs.
+function itemState(div, job) {
+  const dl = div.querySelector('.dl');
+  const busy = job && BUSY.includes(job.state);
+  dl.disabled = busy;
+  div.querySelector('.title').disabled = busy;
+  dl.textContent = !busy ? '下載' : job.state === 'queued' ? '排隊中' : '下載中…';
+}
+
+// "下載" section: every job from every tab, newest first.
+const jobsEl = document.getElementById('jobs');
+const jobRows = new Map(); // job key -> row
+const thumbTried = new Set(); // job keys we already tried to make a thumbnail for
+
+// A frame from a playlist: lowest quality, first real segment.
+async function thumbFromPlaylist(src) {
+  const text = await getText(src);
+  let media = src, mediaText = text;
+  const variants = [...text.matchAll(/#EXT-X-STREAM-INF:[^\n]*BANDWIDTH=(\d+)[^\n]*\n\s*([^#\s][^\n]*)/g)]
+    .map((m) => ({ bw: Number(m[1]), url: new URL(m[2].trim(), src).href }))
+    .sort((a, b) => a.bw - b.bw);
+  if (variants.length) { media = variants[0].url; mediaText = await getText(media); }
+  const info = playlistSeconds(mediaText, media);
+  return info.fmp4 || !info.firstSegment ? '' : streamThumb(info.firstSegment);
+}
+function renderJob(key, job) {
+  let row = jobRows.get(key);
+  if (!job) { row?.remove(); jobRows.delete(key); return; }
+  if (!row) {
+    row = document.createElement('div');
+    row.className = 'job';
+    row.innerHTML = `
+      <div class="thumb small"><img hidden></div>
+      <div class="body">
+        <div class="jtitle"></div>
+        <div class="progress"><div class="bar"><span></span></div><div class="ptext"></div></div>
+      </div>
+      <div class="jbtns"><button class="retry">重試</button><button class="cancel">取消</button></div>`;
+    const job = key.slice(4);
+    row.querySelector('.cancel').onclick = () => chrome.runtime.sendMessage({ type: 'cancel', job });
+    row.querySelector('.retry').onclick = () => chrome.runtime.sendMessage({ type: 'retry', job });
+    jobRows.set(key, row);
+    jobsEl.querySelector('.rows').prepend(row);
+  }
+  row.querySelector('.jtitle').textContent = job.title || (job.name || '').replace(/\.[^.]+$/, '');
+  const img = row.querySelector('img');
+  if (job.thumb && img.src !== job.thumb) { img.src = job.thumb; img.hidden = false; }
+  if (!job.thumb && job.params?.src && !thumbTried.has(key)) {
+    thumbTried.add(key);
+    thumbFromPlaylist(job.params.src).then((t) => {
+      if (t) chrome.runtime.sendMessage({ type: 'thumb', job: key.slice(4), thumb: t });
+    }).catch(() => {});
+  }
+  const { pct, text } = jobStatus(job);
+  row.querySelector('.progress').className = 'progress ' + job.state;
+  row.querySelector('.bar span').style.width = pct.toFixed(1) + '%';
+  row.querySelector('.ptext').textContent = text;
+  row.querySelector('.cancel').hidden = !BUSY.includes(job.state);
+  row.querySelector('.retry').hidden = job.state !== 'error';
+  jobsEl.hidden = jobRows.size === 0;
+  jobsEl.querySelector('.clear-done').hidden = ![...jobRows.values()].some((r) => /done|error/.test(r.querySelector('.progress').className));
+}
+
+async function showJobs(onChange) {
+  const all = await chrome.storage.session.get(null);
+  Object.entries(all)
+    .filter(([k]) => k.startsWith('job:'))
+    .sort((a, b) => (a[1].queuedAt || 0) - (b[1].queuedAt || 0))
+    .forEach(([k, v]) => renderJob(k, v));
+  jobsEl.hidden = jobRows.size === 0;
+  // Only forgets the rows. Saved files stay in the Downloads folder.
+  jobsEl.querySelector('.clear-done').onclick = async () => {
+    const all = await chrome.storage.session.get(null);
+    const done = Object.keys(all).filter((k) => k.startsWith('job:') && ['done', 'error'].includes(all[k].state));
+    await chrome.storage.session.remove(done);
+  };
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== 'session') return;
+    for (const [k, c] of Object.entries(changes)) {
+      if (!k.startsWith('job:')) continue;
+      renderJob(k, c.newValue);
+      onChange(k, c.newValue);
+    }
+  });
+}
+
+async function main() {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  const key = 'tab:' + tab.id;
+  const thumbPromise = pageThumb(tab); // take the screenshot before the list work starts
+  const rows = new Map(); // job key -> detected item row on this tab
+  showJobs((k, job) => { if (rows.has(k)) itemState(rows.get(k), job); });
+  const items = await readHls((await chrome.storage.session.get(key))[key] || []);
+
+  document.getElementById('clear').onclick = async () => {
+    await chrome.storage.session.remove(key);
+    chrome.action.setBadgeText({ tabId: tab.id, text: '' });
+    listEl.innerHTML = '<div class="empty">已清除</div>';
+  };
+
+  if (!items.length) {
+    listEl.innerHTML = '<div class="empty">還沒偵測到影片。<br>先在頁面上按播放，再打開這裡。</div>';
+    return;
+  }
+
+  const itemRows = [];
+  for (const item of items.slice().reverse()) {
+    const div = document.createElement('div');
+    div.className = 'item';
+    div.innerHTML = `
+      <div class="thumb"><img hidden><span class="dur" hidden></span></div>
+      <div class="body">
+        <div class="name"><input class="title" spellcheck="false"><span class="ext"></span></div>
+        <div class="meta"><span class="tag ${item.kind}">${item.kind.toUpperCase()}</span><span class="info"></span></div>
+        <div class="controls"><select class="quality" hidden></select><button class="dl">下載</button></div>
+      </div>`;
+    div.querySelector('.info').textContent =
+      item.kind === 'file' ? fmtSize(item.size) : item.kind === 'dash' ? '不支援' : '';
+
+    const durEl = div.querySelector('.dur');
+    const setDur = (sec) => { const t = fmtDuration(sec); if (t) { durEl.textContent = t; durEl.hidden = false; } };
+    if (item.kind === 'hls') setDur(item.seconds);
+    else if (item.kind === 'file') fileSeconds(item.url).then(setDur);
+
+    const quality = div.querySelector('.quality');
+    if (item.variants?.length) {
+      for (const v of item.variants) quality.add(new Option(v.label, v.url));
+      quality.hidden = false;
+    }
+
+    // The name box shows the final file name: page title + quality. The user can edit it.
+    const title = div.querySelector('.title');
+    const ext = item.kind === 'file' ? extOf(item) : 'mp4';
+    div.querySelector('.ext').textContent = '.' + ext;
+    const autoName = () => safeName(tab.title) + (quality.hidden ? '' : ' ' + quality.selectedOptions[0].text);
+    title.value = autoName();
+    let edited = false;
+    title.oninput = () => { edited = true; };
+    quality.onchange = () => { if (!edited) title.value = autoName(); };
+
+    const jobKey = 'job:' + item.url;
+    rows.set(jobKey, div);
+    itemRows.push([item, div]);
+    const dl = div.querySelector('.dl');
+    if (item.kind === 'dash') dl.disabled = true;
+    dl.onclick = async () => {
+      const base = safeName(title.value);
+      if (item.kind === 'file') {
+        chrome.downloads.download({ url: item.url, filename: `${base}.${ext}`, conflictAction: 'uniquify' });
+        dl.textContent = '已開始下載';
+        dl.disabled = true;
+        return;
+      }
+      const src = quality.hidden ? item.url : quality.value;
+      itemState(div, { state: 'queued' });
+      const img = div.querySelector('.thumb img');
+      // The service worker runs the job in a hidden offscreen document. It keeps going after this popup closes.
+      const sent = img.hidden ? '' : img.src;
+      chrome.runtime.sendMessage({ type: 'start', job: item.url, src, referer: tab.url, title: base, thumb: sent });
+      // The stream frame may still be loading. Send it when ready: it beats the page screenshot.
+      item.thumbReady?.then((t) => { if (t && t !== sent) chrome.runtime.sendMessage({ type: 'thumb', job: item.url, thumb: t }); });
+    };
+    listEl.appendChild(div);
+  }
+
+  // Button state for items that already have a job.
+  const jobs = await chrome.storage.session.get([...rows.keys()]);
+  for (const [k, job] of Object.entries(jobs)) itemState(rows.get(k), job);
+
+  // Thumbnails: a frame from the stream when possible, else the page screenshot.
+  for (const [item, div] of itemRows) {
+    const img = div.querySelector('.thumb img');
+    const show = (src) => { if (src) { img.src = src; img.hidden = false; } return src; };
+    const stream = item.firstSegment ? streamThumb(item.firstSegment).catch(() => '') : Promise.resolve('');
+    item.thumbReady = stream.then((s) => s || thumbPromise);
+    thumbPromise.then((page) => { if (img.hidden) show(page); });
+    stream.then(show);
+  }
+}
+
+main();

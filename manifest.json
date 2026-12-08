@@ -1,0 +1,25 @@
+{
+  "manifest_version": 3,
+  "name": "Video Grabber (personal)",
+  "version": "1.0.0",
+  "description": "Detect media files on the current page and download them. HLS (m3u8) streams are merged into one file.",
+  "permissions": [
+    "webRequest",
+    "downloads",
+    "storage",
+    "tabs",
+    "declarativeNetRequestWithHostAccess",
+    "scripting",
+    "offscreen"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Video Grabber"
+  }
+}
