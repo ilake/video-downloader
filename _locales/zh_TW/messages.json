@@ -100,5 +100,8 @@
   },
   "errFormat": {
     "message": "這個影片的格式還不支援。"
+  },
+  "errStartFailed": {
+    "message": "下載沒辦法開始，請重試。"
   }
 }

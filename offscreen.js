@@ -461,6 +461,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     runJob(msg, controller.signal)
       .catch((e) => { if (!controller.signal.aborted) progress(msg.job, { state: 'error', error: e.message }); })
       .finally(() => { if (running.get(msg.job) === controller) running.delete(msg.job); });
+    reply(true); // tells the service worker the job started
   } else if (msg.type === 'cancel') {
     // Stop downloads; runJob's cleanup deletes the temp files.
     running.get(msg.job)?.abort(new Error('cancelled'));

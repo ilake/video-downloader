@@ -100,5 +100,8 @@
   },
   "errFormat": {
     "message": "This video uses a format that is not supported yet."
+  },
+  "errStartFailed": {
+    "message": "The download could not start. Try again."
   }
 }

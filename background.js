@@ -129,8 +129,19 @@ function pump() {
       if (active >= MAX_ACTIVE) break;
       active++;
       await updateJob(j.job, { state: 'downloading', done: 0, total: 0 });
-      await ensureOffscreen();
-      await chrome.runtime.sendMessage({ ...j.params, type: 'start', target: 'offscreen' });
+      // The offscreen document answers true when it took the job. No answer (no document, closed,
+      // or the message was lost) would leave the job at "downloading 0/0" forever: fail it instead.
+      let took = false;
+      try {
+        await ensureOffscreen();
+        took = (await chrome.runtime.sendMessage({ ...j.params, type: 'start', target: 'offscreen' })) === true;
+      } catch (e) {
+        console.warn(e);
+      }
+      if (!took) {
+        active--;
+        await updateJob(j.job, { state: 'error', error: 'i18n:errStartFailed' });
+      }
     }
     if (!active && (await chrome.offscreen.hasDocument())) await chrome.offscreen.closeDocument();
   }).catch((e) => console.warn(e));

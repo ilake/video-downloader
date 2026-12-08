@@ -100,5 +100,8 @@
   },
   "errFormat": {
     "message": "这个视频的格式还不支持。"
+  },
+  "errStartFailed": {
+    "message": "下载无法开始，请重试。"
   }
 }
