@@ -98,13 +98,10 @@
   "warnLength": {
     "message": "时长 $1，应该是 $2，可能缺少片段。"
   },
-  "emptyDashTitle": {
-    "message": "这个网站的视频格式还不支持"
-  },
-  "emptyDashHint": {
-    "message": "这里的视频是 DASH（.mpd），目前只能保存 HLS 和普通视频文件。"
-  },
   "btnRemove": {
     "message": "移除"
+  },
+  "errDashFormat": {
+    "message": "这个 DASH 视频的格式还不支持。"
   }
 }

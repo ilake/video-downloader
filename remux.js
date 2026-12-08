@@ -137,7 +137,10 @@ function trak(t) {
     u16(0), u16(0), u16(isVideo ? 0 : 0x0100), u16(0), MATRIX, u32(isVideo ? t.width * 65536 : 0), u32(isVideo ? t.height * 65536 : 0));
   const elst = fullBox('elst', 0, 0, u32(t.edits.length),
     ...t.edits.map((e) => [...u32(e.dur), ...u32(e.mediaTime < 0 ? 0xffffffff : e.mediaTime), ...u32(0x00010000)]));
-  const mdhd = fullBox('mdhd', 0, 0, u32(0), u32(0), u32(t.timescale), u32(t.mediaDur), u16(0x55c4), u16(0));
+  // Version 1 (64-bit times) only when needed, e.g. a 10 MHz timescale on a long video.
+  const mdhd = t.mediaDur > 0xffffffff
+    ? fullBox('mdhd', 1, 0, u64(0), u64(0), u32(t.timescale), u64(t.mediaDur), u16(0x55c4), u16(0))
+    : fullBox('mdhd', 0, 0, u32(0), u32(0), u32(t.timescale), u32(t.mediaDur), u16(0x55c4), u16(0));
   const hdlr = fullBox('hdlr', 0, 0, u32(0), str(isVideo ? 'vide' : 'soun'), new Uint8Array(12), str(isVideo ? 'VideoHandler' : 'SoundHandler'), [0]);
   const header = isVideo ? fullBox('vmhd', 0, 1, new Uint8Array(8)) : fullBox('smhd', 0, 0, new Uint8Array(4));
   const dinf = box('dinf', fullBox('dref', 0, 0, u32(1), fullBox('url ', 0, 1)));

@@ -107,6 +107,27 @@ async function readHls(items) {
   return items.filter((x) => !hidden.has(x.url));
 }
 
+// Read each DASH manifest once: video qualities and length.
+// The manifest may name whole files per stream (SegmentBase). The page loads those too, so hide them.
+async function readDash(items) {
+  const hidden = new Set();
+  await Promise.all(items.filter((x) => x.kind === 'dash').map(async (x) => {
+    try {
+      const mpd = parseMpd(await getText(x.url), x.url);
+      x.seconds = mpd.seconds;
+      mpd.files.forEach((f) => hidden.add(f));
+      const seen = new Set();
+      x.variants = mpd.video.map((r) => {
+        let label = r.height ? `${r.height}p` : `${(r.bw / 1e6).toFixed(1)} Mbps`;
+        if (seen.has(label)) label += ` ${(r.bw / 1e6).toFixed(1)} Mbps`; // same height, other bit rate or codec
+        seen.add(label);
+        return { url: `${x.url}#vdl-rep=${encodeURIComponent(r.id)}`, bw: r.bw, label };
+      });
+    } catch { /* keep the item; the download reports the problem */ }
+  }));
+  return items.filter((x) => !(x.kind === 'file' && hidden.has(x.url)));
+}
+
 // Length of a direct media file, read from its metadata.
 function fileSeconds(url) {
   return new Promise((resolve) => {
@@ -206,7 +227,7 @@ async function pageThumb(tab) {
 const BUSY = ['queued', 'downloading', 'merging', 'saving'];
 // Errors that come from the stream itself: a retry gets the same result, so no retry button.
 // Network errors (HTTP status, timeouts) and an interrupted save can be retried.
-const FINAL_ERRORS = new Set(['errNotM3u8', 'errEncrypted', 'errByteRange', 'errNoSegments', 'errNoH264', 'errLive', 'errSeparateAudio']
+const FINAL_ERRORS = new Set(['errNotM3u8', 'errEncrypted', 'errByteRange', 'errNoSegments', 'errNoH264', 'errLive', 'errSeparateAudio', 'errDashFormat']
   .map((k) => 'i18n:' + k));
 
 // Bar width and text for one job record.
@@ -321,18 +342,15 @@ async function main() {
   const thumbPromise = pageThumb(tab); // take the screenshot before the list work starts
   const rows = new Map(); // job key -> detected item row on this tab
   showJobs((k, job) => { if (rows.has(k)) itemState(rows.get(k), job); });
-  const items = await readHls((await chrome.storage.session.get(key))[key] || []);
+  const items = await readDash(await readHls((await chrome.storage.session.get(key))[key] || []));
 
-  // DASH cannot be downloaded yet: do not list it.
-  const usable = items.filter((item) => item.kind !== 'dash');
-  if (!usable.length) {
-    if (items.length) showEmpty('emptyDashTitle', 'emptyDashHint'); // found videos, but only DASH
-    else showEmpty('emptyTitle', 'emptyHint');
+  if (!items.length) {
+    showEmpty('emptyTitle', 'emptyHint');
     return;
   }
 
   const itemRows = [];
-  for (const item of usable.slice().reverse()) {
+  for (const item of items.slice().reverse()) {
     const div = fromTemplate('tpl-item');
     const meta = div.querySelector('.meta');
     meta.textContent = item.kind === 'file' ? fmtSize(item.size) : '';
@@ -343,7 +361,7 @@ async function main() {
 
     const durEl = div.querySelector('.dur');
     const setDur = (sec) => { const t = fmtDuration(sec); if (t) { durEl.textContent = t; durEl.hidden = false; } };
-    if (item.kind === 'hls') setDur(item.seconds);
+    if (item.kind === 'hls' || item.kind === 'dash') setDur(item.seconds);
     else if (item.kind === 'file') fileSeconds(item.url).then(setDur);
 
     const quality = div.querySelector('.quality');

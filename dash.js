@@ -1,0 +1,195 @@
+// dash.js: read a DASH manifest (.mpd) into plain lists of segment URLs.
+// Used by the popup (length, qualities) and the offscreen document (download).
+// Supports SegmentTemplate ($Number$ or SegmentTimeline), SegmentList and SegmentBase (one file + sidx).
+'use strict';
+
+// ISO 8601 duration ("PT1H2M3.5S") to seconds.
+function isoSeconds(s) {
+  const n = '(\\d+(?:\\.\\d+)?)';
+  const m = new RegExp(`^P(?:${n}Y)?(?:${n}M)?(?:${n}D)?(?:T(?:${n}H)?(?:${n}M)?(?:${n}S)?)?$`).exec((s || '').trim());
+  if (!m) return 0;
+  const [, y, mo, d, h, min, sec] = m.map((x) => Number(x) || 0);
+  return y * 31536000 + mo * 2592000 + d * 86400 + h * 3600 + min * 60 + sec;
+}
+
+// Child elements by local name: manifests use an XML namespace.
+const kids = (el, name) => (el ? [...el.children].filter((c) => c.localName === name) : []);
+const kid = (el, name) => kids(el, name)[0] || null;
+
+// Fill a SegmentTemplate URL: $RepresentationID$, $Number$, $Time$, $Bandwidth$, with optional %0Nd.
+function fillTemplate(tpl, vars) {
+  return tpl.replace(/\$(RepresentationID|Number|Time|Bandwidth)(?:%0(\d+)d)?\$|\$\$/g,
+    (m, name, width) => (name ? String(vars[name]).padStart(Number(width) || 0, '0') : '$'));
+}
+
+// "100-299" to { start: 100, end: 299 }.
+function byteRange(s) {
+  const m = /^(\d+)-(\d+)$/.exec(s || '');
+  return m ? { start: Number(m[1]), end: Number(m[2]) } : null;
+}
+
+// One representation's segments. levels: [period, adaptation set, representation], lowest wins.
+function segmentsOf(levels, base, rep, periodSeconds) {
+  const vars = { RepresentationID: rep.getAttribute('id') || '', Bandwidth: rep.getAttribute('bandwidth') || '' };
+  const pick = (name) => levels.map((l) => kid(l, name)).filter(Boolean);
+  const attr = (els, name) => { for (let i = els.length - 1; i >= 0; i--) if (els[i].hasAttribute(name)) return els[i].getAttribute(name); return null; };
+
+  const templates = pick('SegmentTemplate');
+  if (templates.length) {
+    const timescale = Number(attr(templates, 'timescale')) || 1;
+    const pto = Number(attr(templates, 'presentationTimeOffset')) || 0;
+    const startNumber = Number(attr(templates, 'startNumber') ?? 1);
+    const media = attr(templates, 'media');
+    const initTpl = attr(templates, 'initialization');
+    const init = initTpl ? { url: new URL(fillTemplate(initTpl, vars), base).href } : null;
+    const timeline = templates.map((t) => kid(t, 'SegmentTimeline')).filter(Boolean).pop();
+    const segments = [];
+    if (timeline) {
+      const end = pto + periodSeconds * timescale;
+      let time = 0, number = startNumber;
+      const S = kids(timeline, 'S');
+      S.forEach((s, i) => {
+        if (s.hasAttribute('t')) time = Number(s.getAttribute('t'));
+        const d = Number(s.getAttribute('d'));
+        let r = Number(s.getAttribute('r') || 0);
+        if (r < 0) { // repeat until the next S, or the end of the period
+          const next = S[i + 1]?.hasAttribute('t') ? Number(S[i + 1].getAttribute('t')) : end;
+          r = Math.max(0, Math.ceil((next - time) / d) - 1);
+        }
+        for (let k = 0; k <= r; k++) {
+          segments.push({ url: new URL(fillTemplate(media, { ...vars, Number: number, Time: time }), base).href, seconds: d / timescale });
+          time += d;
+          number++;
+        }
+      });
+    } else {
+      const dur = Number(attr(templates, 'duration'));
+      if (!dur) return null;
+      const count = Math.ceil((periodSeconds * timescale) / dur - 0.001);
+      for (let n = 0; n < count; n++) {
+        segments.push({
+          url: new URL(fillTemplate(media, { ...vars, Number: startNumber + n, Time: pto + n * dur }), base).href,
+          seconds: Math.min(dur, periodSeconds * timescale - n * dur) / timescale,
+        });
+      }
+    }
+    return { init, segments, pto, timescale };
+  }
+
+  const lists = pick('SegmentList');
+  if (lists.length) {
+    const list = lists[lists.length - 1];
+    const timescale = Number(attr(lists, 'timescale')) || 1;
+    const dur = Number(attr(lists, 'duration')) || 0;
+    const ini = lists.map((l) => kid(l, 'Initialization')).filter(Boolean).pop();
+    const init = ini ? { url: new URL(ini.getAttribute('sourceURL') || '', base).href, range: byteRange(ini.getAttribute('range')) } : null;
+    const segments = kids(list, 'SegmentURL').map((s) => ({
+      url: new URL(s.getAttribute('media') || '', base).href,
+      range: byteRange(s.getAttribute('mediaRange')),
+      seconds: dur / timescale,
+    }));
+    return { init, segments, pto: Number(attr(lists, 'presentationTimeOffset')) || 0, timescale };
+  }
+
+  // SegmentBase: one file; its sidx box (indexRange) lists the segments. The downloader reads it.
+  const bases = pick('SegmentBase');
+  const ini = bases.map((b) => kid(b, 'Initialization')).filter(Boolean).pop();
+  const indexRange = byteRange(attr(bases, 'indexRange'));
+  if (!indexRange) return null; // a plain file with no index: not supported
+  return {
+    init: { url: base, range: ini ? byteRange(ini.getAttribute('range')) : { start: 0, end: indexRange.start - 1 } },
+    index: { url: base, range: indexRange },
+    segments: null,
+    pto: Number(attr(bases, 'presentationTimeOffset')) || 0,
+    timescale: Number(attr(bases, 'timescale')) || 1,
+  };
+}
+
+// Parse a manifest. Returns { live, encrypted, seconds, video: [...], audio: [...], files: [...] }.
+// Each stream: { id, bw, width, height, codecs, init, segments, index, pto, timescale, lang, main }.
+function parseMpd(text, mpdUrl) {
+  const doc = new DOMParser().parseFromString(text, 'application/xml');
+  const mpd = doc.documentElement;
+  if (!mpd || mpd.localName !== 'MPD') throw new Error('i18n:errDashFormat');
+  const baseOf = (el, parent) => { const b = kid(el, 'BaseURL'); return b ? new URL(b.textContent.trim(), parent).href : parent; };
+  const mpdBase = baseOf(mpd, mpdUrl);
+  const total = isoSeconds(mpd.getAttribute('mediaPresentationDuration'));
+
+  // Several periods are often ads or intros around the show. Keep the longest one.
+  const periods = kids(mpd, 'Period').map((p, i, all) => {
+    const start = isoSeconds(p.getAttribute('start'));
+    const next = all[i + 1] && all[i + 1].hasAttribute('start') ? isoSeconds(all[i + 1].getAttribute('start')) : total;
+    return { el: p, seconds: p.hasAttribute('duration') ? isoSeconds(p.getAttribute('duration')) : Math.max(0, next - start) };
+  });
+  if (!periods.length) throw new Error('i18n:errDashFormat');
+  const period = periods.reduce((a, b) => (b.seconds > a.seconds ? b : a));
+  const periodBase = baseOf(period.el, mpdBase);
+
+  const out = { live: mpd.getAttribute('type') === 'dynamic', encrypted: false, seconds: period.seconds || total, video: [], audio: [], files: [] };
+  kids(period.el, 'AdaptationSet').forEach((set, setIndex) => {
+    const setBase = baseOf(set, periodBase);
+    for (const rep of kids(set, 'Representation')) {
+      const get = (name) => rep.getAttribute(name) || set.getAttribute(name) || '';
+      const mime = get('mimeType');
+      const type = set.getAttribute('contentType') || mime.split('/')[0] || (get('width') ? 'video' : get('audioSamplingRate') ? 'audio' : '');
+      const kind = type === 'video' ? 'video' : type === 'audio' ? 'audio' : null;
+      if (!kind) continue; // subtitles, thumbnail images
+      if (kids(set, 'ContentProtection').length || kids(rep, 'ContentProtection').length) out.encrypted = true;
+      const repBase = baseOf(rep, setBase);
+      const seg = segmentsOf([period.el, set, rep], repBase, rep, out.seconds);
+      if (kid(rep, 'BaseURL') || kid(set, 'BaseURL')) out.files.push(repBase);
+      if (!seg) continue;
+      const role = kids(set, 'Role').map((r) => r.getAttribute('value'));
+      out[kind].push({
+        id: rep.getAttribute('id') || '',
+        bw: Number(rep.getAttribute('bandwidth')) || 0,
+        width: Number(get('width')) || 0,
+        height: Number(get('height')) || 0,
+        codecs: get('codecs'),
+        mime,
+        lang: set.getAttribute('lang') || '',
+        main: role.includes('main'),
+        set: setIndex,
+        ...seg,
+      });
+    }
+  });
+  for (const k of ['video', 'audio']) {
+    // WebM streams cannot go into MP4 here. Use them only when there is nothing else.
+    const mp4 = out[k].filter((r) => !/webm/i.test(r.mime));
+    if (mp4.length) out[k] = mp4;
+    out[k].sort((a, b) => b.bw - a.bw);
+  }
+  return out;
+}
+
+// Segment byte ranges from a sidx box (SegmentBase). `buf` holds the bytes of index.range.
+function sidxSegments(buf, url, indexRange) {
+  const b = new Uint8Array(buf);
+  const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  let p = 0;
+  while (p + 8 <= b.length && String.fromCharCode(b[p + 4], b[p + 5], b[p + 6], b[p + 7]) !== 'sidx') p += dv.getUint32(p) || b.length;
+  if (p + 8 > b.length) throw new Error('i18n:errDashFormat');
+  const size = dv.getUint32(p);
+  const version = b[p + 8];
+  const timescale = dv.getUint32(p + 16);
+  let o = p + 20;
+  let first;
+  if (version === 0) { first = dv.getUint32(o + 4); o += 8; } else { first = dv.getUint32(o + 8) * 4294967296 + dv.getUint32(o + 12); o += 16; }
+  const count = dv.getUint16(o + 2);
+  o += 4;
+  // first_offset counts from the end of the sidx box.
+  let start = indexRange.start + p + size + first;
+  const segments = [];
+  for (let i = 0; i < count; i++) {
+    const ref = dv.getUint32(o);
+    if (ref >>> 31) throw new Error('i18n:errDashFormat'); // nested index: not supported
+    const length = ref & 0x7fffffff;
+    segments.push({ url, range: { start, end: start + length - 1 }, seconds: dv.getUint32(o + 4) / timescale });
+    start += length;
+    o += 12;
+  }
+  return segments;
+}
+
+if (typeof module !== 'undefined') module.exports = { parseMpd, sidxSegments, isoSeconds, fillTemplate };

@@ -74,13 +74,16 @@ function parse(text, base) {
   return { variants, segments, durs, init, encrypted, byteRange, live };
 }
 
-async function get(url, as, signal) {
+// range: { start, end } for a part of the file (DASH SegmentBase and SegmentList).
+async function get(url, as, signal, range) {
   let lastErr;
   for (let i = 0; i < RETRIES; i++) {
     signal?.throwIfAborted();
     try {
-      const r = await fetch(url, { credentials: 'include', signal });
+      const headers = range ? { Range: `bytes=${range.start}-${range.end}` } : {};
+      const r = await fetch(url, { credentials: 'include', signal, headers });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      if (range && r.status !== 206) throw new Error(`HTTP ${r.status} (no range support)`);
       return as === 'text' ? await r.text() : await r.arrayBuffer();
     } catch (e) {
       if (signal?.aborted) throw signal.reason;
@@ -126,6 +129,7 @@ const hostsOf = (urls) => [...new Set(urls.map((u) => new URL(u).hostname))];
 const AHEAD = 12; // max segments held in memory, waiting for their turn
 
 // Fetch segments in parallel but hand them to `handle` strictly in order.
+// Each item is a URL, or { url, range } for a part of a file.
 async function fetchInOrder(urls, handle, signal) {
   const ready = new Map();
   let next = 0, cursor = 0, failed = null;
@@ -136,7 +140,8 @@ async function fetchInOrder(urls, handle, signal) {
     while (!failed && next < urls.length) {
       if (next - cursor >= AHEAD) { await wait(); continue; }
       const i = next++;
-      try { ready.set(i, await get(urls[i], 'buffer', signal)); } catch (e) { failed ||= e; }
+      const it = urls[i];
+      try { ready.set(i, await (typeof it === 'string' ? get(it, 'buffer', signal) : get(it.url, 'buffer', signal, it.range))); } catch (e) { failed ||= e; }
       wake();
     }
   }
@@ -188,7 +193,9 @@ async function runJob({ job, src, referer, title }, signal) {
   await send({ type: 'referer', job, referer, hosts: hostsOf([src]) });
   let mediaUrl = src;
   let audioUrl = null;
-  let pl = parse(await get(src, 'text', signal), src);
+  const text = await get(src, 'text', signal);
+  if (/<MPD[\s>]/.test(text.slice(0, 4096))) return runDash({ job, src, referer, title, text }, signal);
+  let pl = parse(text, src);
   if (pl.variants.length) {
     const best = pl.variants.sort((a, b) => b.bw - a.bw)[0]; // best quality
     mediaUrl = best.url;
@@ -297,6 +304,70 @@ async function runJob({ job, src, referer, title }, signal) {
     const url = URL.createObjectURL(new Blob(parts, { type }));
     jobFiles.set(url, names);
     await send({ type: 'save', job, url, filename: `${title}.${ext}`, note: notes });
+  } catch (e) {
+    await closeAll();
+    await removeFiles(names);
+    throw e;
+  }
+}
+
+// DASH: pick one video and one audio stream, download both, merge their fMP4 data into one MP4.
+// src may end in "#vdl-rep=<id>": the video quality chosen in the popup.
+async function runDash({ job, src, referer, title, text }, signal) {
+  const mpd = parseMpd(text, src);
+  if (mpd.live) throw new Error('i18n:errLive');
+  if (mpd.encrypted) throw new Error('i18n:errEncrypted');
+  const wanted = decodeURIComponent((src.split('#vdl-rep=')[1] || ''));
+  const video = mpd.video.find((r) => wanted && r.id === wanted) || mpd.video[0];
+  // Audio: one set only (one language). The set marked "main", else the browser's language, else the first set.
+  // Best bit rate in it.
+  const ui = navigator.language.split('-')[0].toLowerCase();
+  const audioSet = (mpd.audio.find((r) => r.main) ||
+    mpd.audio.find((r) => r.lang.split('-')[0].toLowerCase() === ui) ||
+    mpd.audio.reduce((a, r) => (!a || r.set < a.set ? r : a), null))?.set;
+  const audio = mpd.audio.find((r) => r.set === audioSet);
+  const streams = [['video', video], ['audio', audio]].filter(([, s]) => s);
+  if (!streams.length) throw new Error('i18n:errNoSegments');
+
+  const allUrls = () => streams.flatMap(([, s]) => [s.init?.url, s.index?.url, ...(s.segments || []).map((x) => x.url)]).filter(Boolean);
+  await send({ type: 'referer', job, referer, hosts: hostsOf([src, ...allUrls()]) });
+  // SegmentBase: read the index (sidx) to learn the segment byte ranges.
+  for (const [, s] of streams) {
+    if (!s.segments) s.segments = sidxSegments(await get(s.index.url, 'buffer', signal, s.index.range), s.index.url, s.index.range);
+    if (!s.segments.length) throw new Error('i18n:errNoSegments');
+  }
+  await send({ type: 'referer', job, referer, hosts: hostsOf([src, ...allUrls()]) });
+  const expected = video ? video.segments.reduce((n, x) => n + x.seconds, 0) : mpd.seconds;
+
+  const root = await opfsReady;
+  const id = crypto.randomUUID();
+  const files = { video: await openFile(root, id + '.video'), audio: await openFile(root, id + '.audio') };
+  const names = Object.values(files).map((f) => f.name);
+  const closeAll = () => Promise.all(Object.values(files).map((f) => f.writer.close().catch(() => {})));
+  try {
+    const remuxer = createFmp4Remuxer();
+    const total = streams.reduce((n, [, s]) => n + s.segments.length, 0);
+    let done = 0;
+    for (const [kind, s] of streams) {
+      if (!s.init) throw new Error('i18n:errDashFormat');
+      remuxer.addTrack(kind, await get(s.init.url, 'buffer', signal, s.init.range), s.pto);
+      await fetchInOrder(s.segments, async (buf, i) => {
+        const bytes = remuxer.pushSegment(kind, buf, s.segments[i].range ? s.segments[i].range.start : 0);
+        if (bytes.length) await files[kind].writer.write(bytes);
+        progress(job, { state: 'downloading', done: ++done, total });
+      }, signal);
+      signal.throwIfAborted();
+    }
+    progress(job, { state: 'merging' });
+    const end = remuxer.finish();
+    const notes = [];
+    if (expected && Math.abs(end.seconds - expected) > Math.max(3, 0.02 * expected)) {
+      notes.push(`i18n:warnLength|${clock(end.seconds)}|${clock(expected)}`);
+    }
+    await closeAll();
+    const url = URL.createObjectURL(new Blob([end.head, await files.video.handle.getFile(), await files.audio.handle.getFile()], { type: 'video/mp4' }));
+    jobFiles.set(url, names);
+    await send({ type: 'save', job, url, filename: `${title}.mp4`, note: notes });
   } catch (e) {
     await closeAll();
     await removeFiles(names);

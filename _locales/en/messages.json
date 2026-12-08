@@ -98,13 +98,10 @@
   "warnLength": {
     "message": "Length $1, expected $2. Some parts may be missing."
   },
-  "emptyDashTitle": {
-    "message": "This site uses a format that is not supported"
-  },
-  "emptyDashHint": {
-    "message": "The video here is DASH (.mpd). Only HLS and video files can be saved."
-  },
   "btnRemove": {
     "message": "Remove"
+  },
+  "errDashFormat": {
+    "message": "This DASH video uses a format that is not supported yet."
   }
 }
