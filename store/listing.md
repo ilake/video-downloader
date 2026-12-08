@@ -230,8 +230,11 @@ Certify all three statements / 三項聲明都勾選：
 
 ### Privacy policy URL / 隱私權政策網址
 
-The policy text is in `store/privacy-policy.md`. It needs a public URL.
-Publish it on any public page (for example GitHub Pages, a GitHub Gist or Google Sites), then paste the URL.
+https://ilake.github.io/video-downloader/privacy-policy.html
 
-政策內容在 `store/privacy-policy.md`，需要一個公開網址。
-把它放到任何公開頁面（例如 GitHub Pages、GitHub Gist 或 Google 協作平台），再貼上網址。
+- en: The page comes from `docs/privacy-policy.html` on `main`, published with GitHub Pages. Edit that file to change the policy.
+- zh-TW: 這個頁面來自 `main` 上的 `docs/privacy-policy.html`，用 GitHub Pages 發布。要修改政策就改這個檔案。
+
+### Support / 支援
+
+https://github.com/ilake/video-downloader/issues
