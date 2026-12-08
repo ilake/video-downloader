@@ -256,10 +256,8 @@ function renderJob(key, job) {
   if (!row) {
     row = fromTemplate('tpl-job');
     row.querySelector('.retry').title = t('btnRetry');
-    row.querySelector('.cancel').title = t('btnCancel');
     row.querySelector('.show').title = t('btnShowFile');
     const job = key.slice(4);
-    row.querySelector('.cancel').onclick = () => chrome.runtime.sendMessage({ type: 'cancel', job });
     row.querySelector('.retry').onclick = () => chrome.runtime.sendMessage({ type: 'retry', job });
     jobRows.set(key, row);
     jobsEl.querySelector('.rows').prepend(row);
@@ -277,8 +275,16 @@ function renderJob(key, job) {
   row.querySelector('.progress').className = 'progress ' + job.state + (job.state === 'done' && notesOf(job).length ? ' warn' : '');
   row.querySelector('.bar span').style.width = pct.toFixed(1) + '%';
   row.querySelector('.ptext').textContent = text;
-  row.querySelector('.cancel').hidden = !BUSY.includes(job.state);
-  row.querySelector('.retry').hidden = job.state !== 'error' || FINAL_ERRORS.has(job.error);
+  // ✕ cancels a running job. On a failed job that a retry cannot fix, it removes the row.
+  const busy = BUSY.includes(job.state);
+  const final = job.state === 'error' && FINAL_ERRORS.has(job.error);
+  const cancel = row.querySelector('.cancel');
+  cancel.hidden = !busy && !final;
+  cancel.title = busy ? t('btnCancel') : t('btnRemove');
+  cancel.onclick = busy
+    ? () => chrome.runtime.sendMessage({ type: 'cancel', job: key.slice(4) })
+    : () => chrome.storage.session.remove(key);
+  row.querySelector('.retry').hidden = job.state !== 'error' || final;
   const show = row.querySelector('.show');
   show.hidden = !(job.state === 'done' && job.downloadId);
   show.onclick = () => chrome.downloads.show(job.downloadId);

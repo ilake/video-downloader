@@ -103,5 +103,8 @@
   },
   "emptyDashHint": {
     "message": "這裡的影片是 DASH（.mpd），目前只能存 HLS 和一般影片檔。"
+  },
+  "btnRemove": {
+    "message": "移除"
   }
 }

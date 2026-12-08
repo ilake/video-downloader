@@ -103,5 +103,8 @@
   },
   "emptyDashHint": {
     "message": "The video here is DASH (.mpd). Only HLS and video files can be saved."
+  },
+  "btnRemove": {
+    "message": "Remove"
   }
 }

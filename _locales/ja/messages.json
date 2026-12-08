@@ -103,5 +103,8 @@
   },
   "emptyDashHint": {
     "message": "この動画は DASH（.mpd）です。保存できるのは HLS と通常の動画ファイルだけです。"
+  },
+  "btnRemove": {
+    "message": "削除"
   }
 }
