@@ -52,8 +52,8 @@ function parse(text, base) {
     } else if (line.startsWith('#EXT-X-MAP:')) {
       const a = attrs(line.slice(11));
       init = { url: new URL(a.URI, base).href, range: null };
-      const m = /^(\d+)@(\d+)$/.exec(a.BYTERANGE || '');
-      if (m) init.range = { start: Number(m[2]), end: Number(m[2]) + Number(m[1]) - 1 };
+      const m = /^(\d+)(?:@(\d+))?$/.exec(a.BYTERANGE || '');
+      if (m) { const start = Number(m[2] || 0); init.range = { start, end: start + Number(m[1]) - 1 }; } // no "@offset": from byte 0
     } else if (line.startsWith('#EXT-X-BYTERANGE:')) {
       const m = /^(\d+)(?:@(\d+))?$/.exec(line.slice(17).trim());
       if (m) pendingRange = { length: Number(m[1]), offset: m[2] === undefined ? null : Number(m[2]) };
@@ -102,7 +102,8 @@ async function fetchOnce(url, as, signal, range) {
     const headers = range ? { Range: `bytes=${range.start}-${range.end}` } : {};
     const r = await fetch(url, { credentials: 'include', signal: ctl.signal, headers });
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    if (range && r.status !== 206) throw new Error(`HTTP ${r.status} (no range support)`);
+    // The server sent the whole file: reading it for every segment would be far too much. A retry does not help.
+    if (range && r.status !== 206) throw new Error('i18n:errNoRange');
     const chunks = [];
     let size = 0;
     const reader = r.body.getReader();
@@ -119,6 +120,7 @@ async function fetchOnce(url, as, signal, range) {
     throw ctl.signal.aborted && !signal?.aborted ? ctl.signal.reason : e;
   } finally {
     clearTimeout(timer);
+    ctl.abort(); // closes a response body that was not read (error responses)
     signal?.removeEventListener('abort', stop);
   }
 }
@@ -132,23 +134,12 @@ async function get(url, as, signal, range) {
       return await fetchOnce(url, as, signal, range);
     } catch (e) {
       if (signal?.aborted) throw signal.reason;
+      if (e.message.startsWith('i18n:')) throw e; // a retry gives the same result
       lastErr = e;
       await new Promise((res) => setTimeout(res, 500 * (i + 1)));
     }
   }
   throw new Error(`${lastErr.message}: ${url}`);
-}
-
-// Some sites inject ads into the playlist, between #EXT-X-DISCONTINUITY tags.
-// Ad segments come from another folder than the show. Keep only the main folder.
-function dropAds(segments) {
-  const dir = (u) => u.slice(0, u.lastIndexOf('/'));
-  const counts = {};
-  for (const u of segments) counts[dir(u)] = (counts[dir(u)] || 0) + 1;
-  const [main, n] = Object.entries(counts).sort((a, b) => b[1] - a[1])[0];
-  if (n === segments.length || n / segments.length < 0.8) return { keep: segments.map(() => true), dropped: 0 };
-  const keep = segments.map((u) => dir(u) === main);
-  return { keep, dropped: segments.length - keep.filter(Boolean).length };
 }
 
 const send = (msg) => chrome.runtime.sendMessage(msg).catch(() => {});
@@ -260,24 +251,12 @@ async function runJob({ job, src, referer, title }, signal) {
     apl = parse(await get(audioUrl, 'text', signal), audioUrl);
     check(apl);
     if (Boolean(pl.init) !== Boolean(apl.init)) throw new Error('i18n:errSeparateAudio'); // one TS, one fMP4
-    const aAds = dropAds(apl.segments);
-    apl.segments = apl.segments.filter((_, i) => aAds.keep[i]);
-    apl.ranges = apl.ranges.filter((_, i) => aAds.keep[i]);
   }
-  const ads = dropAds(pl.segments);
-  const sum = (a) => a.reduce((x, y) => x + y, 0);
-  const allSeconds = sum(pl.durs);
-  const adSeconds = sum(pl.durs.filter((_, i) => !ads.keep[i]));
-  pl.segments = pl.segments.filter((_, i) => ads.keep[i]);
-  pl.ranges = pl.ranges.filter((_, i) => ads.keep[i]);
   // What fetchInOrder downloads: a URL, or { url, range } for part of a file (EXT-X-BYTERANGE).
   const items = (p) => p.segments.map((url, i) => (p.ranges[i] ? { url, range: p.ranges[i] } : url));
-  const expected = allSeconds - adSeconds; // length the saved file must have
-  const adsSkipped = ads.dropped;
+  const expected = pl.durs.reduce((x, y) => x + y, 0); // length the saved file must have
   // Warnings for a file that saved but may be wrong. The popup shows them in amber.
   const notes = [];
-  // Real ads are short. A large cut means the "ad" check may have removed part of the show.
-  if (adSeconds > 0.1 * allSeconds) notes.push(`i18n:warnAds|${clock(adSeconds)}`);
   await send({ type: 'referer', job, referer, hosts: hostsOf([src, mediaUrl, ...pl.segments, ...(pl.init ? [pl.init.url] : []), ...(apl ? [audioUrl, ...apl.segments, ...(apl.init ? [apl.init.url] : [])] : [])]) });
 
   const root = await opfsReady;
@@ -308,7 +287,7 @@ async function runJob({ job, src, referer, title }, signal) {
           const out = remuxer.pushSegment(source, buf, p.ranges[i] ? p.ranges[i].start : 0);
           if (out.video.length) await files.video.writer.write(out.video);
           if (out.audio.length) await files.audio.writer.write(out.audio);
-          progress(job, { state: 'downloading', done: ++done, total, ads: adsSkipped });
+          progress(job, { state: 'downloading', done: ++done, total });
         }, signal);
         signal.throwIfAborted();
       }
@@ -342,7 +321,7 @@ async function runJob({ job, src, referer, title }, signal) {
       } else {
         await files.raw.writer.write(buf);
       }
-      progress(job, { state: 'downloading', done: i + 1, total, ads: adsSkipped });
+      progress(job, { state: 'downloading', done: i + 1, total });
     }, signal);
     signal.throwIfAborted();
     if (apl) {
@@ -351,7 +330,7 @@ async function runJob({ job, src, referer, title }, signal) {
         const out = remuxer.pushAudio(buf);
         if (!out) throw new Error('i18n:errSeparateAudio'); // audio is not AAC
         await writeAll(files.audio, out.audio);
-        progress(job, { state: 'downloading', done: before + i + 1, total, ads: adsSkipped });
+        progress(job, { state: 'downloading', done: before + i + 1, total });
       }, signal);
       signal.throwIfAborted();
     }
@@ -387,24 +366,37 @@ async function runJob({ job, src, referer, title }, signal) {
 }
 
 // DASH: pick one video and one audio stream, download both, merge their fMP4 data into one MP4.
+// A manifest with several periods (a show split by ad breaks) is saved whole: the periods are joined in order.
 // src may end in "#vdl-rep=<id>": the video quality chosen in the popup.
 async function runDash({ job, src, referer, title, text }, signal) {
   const mpd = parseMpd(text, src);
   if (mpd.live) throw new Error('i18n:errLive');
   if (mpd.encrypted) throw new Error('i18n:errEncrypted');
   const wanted = decodeURIComponent((src.split('#vdl-rep=')[1] || ''));
-  const video = mpd.video.find((r) => wanted && r.id === wanted) || mpd.video[0];
+  const chosen = mpd.video.find((r) => wanted && r.id === wanted) || mpd.video[0];
+  // Video in each period: the same stream id, else the nearest height.
+  const pickVideo = (list) => list.find((r) => chosen && r.id === chosen.id) ||
+    list.reduce((a, r) => (!a || Math.abs(r.height - chosen.height) < Math.abs(a.height - chosen.height) ? r : a), null);
   // Audio: one set only (one language). The set marked "main", else the browser's language, else the first set.
   // Best bit rate in it.
   const ui = navigator.language.split('-')[0].toLowerCase();
-  const audioSet = (mpd.audio.find((r) => r.main) ||
-    mpd.audio.find((r) => r.lang.split('-')[0].toLowerCase() === ui) ||
-    mpd.audio.reduce((a, r) => (!a || r.set < a.set ? r : a), null))?.set;
-  const audio = mpd.audio.find((r) => r.set === audioSet);
-  const streams = [['video', video], ['audio', audio]].filter(([, s]) => s);
-  if (!streams.length) throw new Error('i18n:errNoSegments');
+  const pickAudio = (list) => {
+    const set = (list.find((r) => r.main) ||
+      list.find((r) => r.lang.split('-')[0].toLowerCase() === ui) ||
+      list.reduce((a, r) => (!a || r.set < a.set ? r : a), null))?.set;
+    return list.find((r) => r.set === set) || null;
+  };
+  // Kinds the file gets: those of the longest period. A period without one of them is left out,
+  // so that the picture and the sound stay in step.
+  const kinds = [...(chosen ? ['video'] : []), ...(mpd.audio.length ? ['audio'] : [])];
+  if (!kinds.length) throw new Error('i18n:errNoSegments');
+  const parts = mpd.periods
+    .map((p) => ({ video: chosen && p.video.length ? pickVideo(p.video) : null, audio: p.audio.length ? pickAudio(p.audio) : null }))
+    .filter((part) => kinds.every((k) => part[k]));
+  const streams = parts.flatMap((part) => kinds.map((k) => [k, part[k]]));
+  if (streams.some(([, s]) => !s.init)) throw new Error('i18n:errFormat');
 
-  const allUrls = () => streams.flatMap(([, s]) => [s.init?.url, s.index?.url, ...(s.segments || []).map((x) => x.url)]).filter(Boolean);
+  const allUrls = () => streams.flatMap(([, s]) => [s.init.url, s.index?.url, ...(s.segments || []).map((x) => x.url)]).filter(Boolean);
   await send({ type: 'referer', job, referer, hosts: hostsOf([src, ...allUrls()]) });
   // SegmentBase: read the index (sidx) to learn the segment byte ranges.
   for (const [, s] of streams) {
@@ -412,7 +404,7 @@ async function runDash({ job, src, referer, title, text }, signal) {
     if (!s.segments.length) throw new Error('i18n:errNoSegments');
   }
   await send({ type: 'referer', job, referer, hosts: hostsOf([src, ...allUrls()]) });
-  const expected = video ? video.segments.reduce((n, x) => n + x.seconds, 0) : mpd.seconds;
+  const expected = streams.filter(([k]) => k === kinds[0]).reduce((n, [, s]) => n + s.segments.reduce((m, x) => m + x.seconds, 0), 0);
 
   const root = await opfsReady;
   const id = crypto.randomUUID();
@@ -423,16 +415,19 @@ async function runDash({ job, src, referer, title, text }, signal) {
     const remuxer = createFmp4Remuxer();
     const total = streams.reduce((n, [, s]) => n + s.segments.length, 0);
     let done = 0;
-    for (const [kind, s] of streams) {
-      if (!s.init) throw new Error('i18n:errFormat');
-      remuxer.addInit(kind, await get(s.init.url, 'buffer', signal, s.init.range || undefined), s.pto);
-      await fetchInOrder(s.segments, async (buf, i) => {
-        const out = remuxer.pushSegment(kind, buf, s.segments[i].range ? s.segments[i].range.start : 0);
-        if (out.video.length) await files.video.writer.write(out.video);
-        if (out.audio.length) await files.audio.writer.write(out.audio);
-        progress(job, { state: 'downloading', done: ++done, total });
-      }, signal);
-      signal.throwIfAborted();
+    // All video periods first, then all audio periods: each kind goes to its own file in order.
+    for (const kind of kinds) {
+      for (const [k, s] of streams) {
+        if (k !== kind) continue;
+        remuxer.addInit(kind, await get(s.init.url, 'buffer', signal, s.init.range || undefined), s.pto / s.timescale);
+        await fetchInOrder(s.segments, async (buf, i) => {
+          const out = remuxer.pushSegment(kind, buf, s.segments[i].range ? s.segments[i].range.start : 0);
+          if (out.video.length) await files.video.writer.write(out.video);
+          if (out.audio.length) await files.audio.writer.write(out.audio);
+          progress(job, { state: 'downloading', done: ++done, total });
+        }, signal);
+        signal.throwIfAborted();
+      }
     }
     progress(job, { state: 'merging' });
     const end = remuxer.finish();

@@ -56,8 +56,7 @@ async function getText(url) {
   return (await fetch(url, { credentials: 'include' })).text();
 }
 
-// Length of a media playlist in seconds, its first real segment and its fMP4 init segment (EXT-X-MAP).
-// Segments outside the main folder are ads (see dropAds in offscreen.js).
+// Length of a media playlist in seconds, its first segment and its fMP4 init segment (EXT-X-MAP).
 // A segment or init is { url, range }: range is set for EXT-X-BYTERANGE (part of a file).
 function playlistSeconds(text, base) {
   const segs = [];
@@ -68,8 +67,9 @@ function playlistSeconds(text, base) {
     if (l.startsWith('#EXTINF:')) dur = parseFloat(l.slice(8)) || 0;
     else if (l.startsWith('#EXT-X-MAP:')) {
       const uri = (l.match(/URI="([^"]*)"/) || [])[1];
-      const m = (l.match(/BYTERANGE="(\d+)@(\d+)"/) || []);
-      if (uri) init = { url: new URL(uri, base).href, range: m[1] ? { start: Number(m[2]), end: Number(m[2]) + Number(m[1]) - 1 } : null };
+      const m = l.match(/BYTERANGE="(\d+)(?:@(\d+))?"/) || [];
+      const start = Number(m[2] || 0); // no "@offset": from byte 0
+      if (uri) init = { url: new URL(uri, base).href, range: m[1] ? { start, end: start + Number(m[1]) - 1 } : null };
     } else if (l.startsWith('#EXT-X-BYTERANGE:')) {
       const m = /^(\d+)(?:@(\d+))?$/.exec(l.slice(17).trim());
       if (m) pending = { length: Number(m[1]), offset: m[2] === undefined ? null : Number(m[2]) };
@@ -82,14 +82,10 @@ function playlistSeconds(text, base) {
         rangeEnd[u] = range.end + 1;
         pending = null;
       }
-      segs.push({ url: u, range, dir: u.slice(0, u.lastIndexOf('/')), dur });
+      segs.push({ url: u, range, dur });
     }
   }
-  const counts = {};
-  for (const s of segs) counts[s.dir] = (counts[s.dir] || 0) + 1;
-  const main = Object.entries(counts).sort((a, b) => b[1] - a[1])[0];
-  const keep = main && main[1] / segs.length >= 0.8 ? segs.filter((s) => s.dir === main[0]) : segs;
-  return { seconds: keep.reduce((a, s) => a + s.dur, 0), first: keep[0] || null, init };
+  return { seconds: segs.reduce((a, s) => a + s.dur, 0), first: segs[0] || null, init };
 }
 
 // Read each HLS playlist once: quality variants and length.
@@ -274,7 +270,7 @@ async function pageThumb(tab) {
 const BUSY = ['queued', 'downloading', 'merging', 'saving'];
 // Errors that come from the stream itself: a retry gets the same result, so no retry button.
 // Network errors (HTTP status, timeouts) and an interrupted save can be retried.
-const FINAL_ERRORS = new Set(['errNotM3u8', 'errEncrypted', 'errNoSegments', 'errNoH264', 'errLive', 'errSeparateAudio', 'errFormat']
+const FINAL_ERRORS = new Set(['errNotM3u8', 'errEncrypted', 'errNoSegments', 'errNoH264', 'errLive', 'errSeparateAudio', 'errFormat', 'errNoRange']
   .map((k) => 'i18n:' + k));
 
 // Bar width and text for one job record.

@@ -89,9 +89,6 @@
   "errSeparateAudio": {
     "message": "這個影片的聲音另外放，而且格式還不支援。"
   },
-  "warnAds": {
-    "message": "略過了 $1 的廣告，請確認影片是完整的。"
-  },
   "warnLength": {
     "message": "片長 $1，應該是 $2，可能少了片段。"
   },
@@ -103,5 +100,8 @@
   },
   "errStartFailed": {
     "message": "下載沒辦法開始，請重試。"
+  },
+  "errNoRange": {
+    "message": "這個伺服器不支援分段傳送，沒辦法下載這部影片。"
   }
 }

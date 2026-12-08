@@ -87,17 +87,25 @@ function readInit(buf) {
 
 function createFmp4Remuxer() {
   const tracks = {}; // kind -> track: at most one video and one audio track in the output
-  const routes = {}; // source -> { trackId -> track }
+  const routes = {}; // source -> { trackId -> { track, scale, defaults } }
 
   // Add the init segment of one source (a stream or file). It may hold a video track, an audio track, or both.
   // A kind that is already taken by another source is ignored: the first source wins.
-  // pto: presentation time offset of the source, in its timescale (DASH).
+  // Calling it again for the same source starts its next part (a DASH period): the samples that follow
+  // are added to the same track, with times converted to that track's timescale.
+  // The first init of a track sets the sample entry (codec setup) for the whole track.
+  // pto: presentation time offset of the source, in seconds (DASH).
   function addInit(source, initBuf, pto = 0) {
     const route = (routes[source] = {});
     for (const info of readInit(initBuf)) {
-      if (tracks[info.kind]) continue;
-      tracks[info.kind] = { ...info, pto, sizes: [], durations: [], ctts: [], keys: [], firstDts: null, bytes: 0 };
-      route[info.trackId] = tracks[info.kind];
+      const t = tracks[info.kind];
+      if (t && t.source !== source) continue;
+      if (t) {
+        route[info.trackId] = { track: t, scale: t.timescale / info.timescale, defaults: info.defaults };
+        continue;
+      }
+      tracks[info.kind] = { ...info, source, pto, sizes: [], durations: [], ctts: [], keys: [], firstDts: null, bytes: 0 };
+      route[info.trackId] = { track: tracks[info.kind], scale: 1, defaults: info.defaults };
     }
   }
 
@@ -113,14 +121,15 @@ function createFmp4Remuxer() {
       for (const traf of boxesIn(b, moof.body, moof.end).filter((x) => x.type === 'traf')) {
         const tfhd = child(b, traf, 'tfhd');
         const hf = dv.getUint32(tfhd.body) & 0xffffff;
-        const t = route[dv.getUint32(tfhd.body + 4)];
+        const r = route[dv.getUint32(tfhd.body + 4)];
+        const t = r && r.track;
         let o = tfhd.body + 8; // after version/flags and track_ID
         // Data offsets count from: base-data-offset, else the moof (always so with default-base-is-moof),
         // else the end of the previous track's data in this moof.
         let base = hf & 0x20000 ? moof.start : prevEnd;
         if (hf & 0x1) { base = read64(dv, o) - rangeStart; o += 8; }
         if (hf & 0x2) o += 4; // sample description index
-        const defaults = t ? t.defaults : { duration: 0, size: 0, flags: 0 };
+        const defaults = r ? r.defaults : { duration: 0, size: 0, flags: 0 };
         const defDur = hf & 0x8 ? dv.getUint32((o += 4) - 4) : defaults.duration;
         const defSize = hf & 0x10 ? dv.getUint32((o += 4) - 4) : defaults.size;
         const defFlags = hf & 0x20 ? dv.getUint32((o += 4) - 4) : defaults.flags;
@@ -148,8 +157,8 @@ function createFmp4Remuxer() {
             if (!t) continue; // a track we do not keep
             out[t.kind].push(bytes);
             t.sizes.push(size);
-            t.durations.push(dur);
-            t.ctts.push(cto);
+            t.durations.push(r.scale === 1 ? dur : Math.round(dur * r.scale));
+            t.ctts.push(r.scale === 1 ? cto : Math.round(cto * r.scale));
             if (!((flags >> 16) & 1)) t.keys.push(t.sizes.length); // not "non-sync": a keyframe
             t.bytes += size;
           }
@@ -179,7 +188,7 @@ function createFmp4Remuxer() {
       info[t.kind] = {
         ctts, mediaDur,
         mediaStart: Math.max(0, firstPts - minCts), // edit list skips to the first shown sample
-        start: ((t.firstDts || 0) + firstPts - t.pto - t.shift) / t.timescale,
+        start: ((t.firstDts || 0) + firstPts - t.shift) / t.timescale - t.pto,
       };
     }
     // Line the tracks up on one timeline. A track that starts before 0 (AAC priming in the edit list)

@@ -89,9 +89,6 @@
   "errSeparateAudio": {
     "message": "这个视频的声音单独存放，而且格式还不支持。"
   },
-  "warnAds": {
-    "message": "跳过了 $1 的广告，请确认视频是完整的。"
-  },
   "warnLength": {
     "message": "时长 $1，应该是 $2，可能缺少片段。"
   },
@@ -103,5 +100,8 @@
   },
   "errStartFailed": {
     "message": "下载无法开始，请重试。"
+  },
+  "errNoRange": {
+    "message": "这个服务器不支持分段传输，无法下载这个视频。"
   }
 }

@@ -22,6 +22,9 @@ function fillTemplate(tpl, vars) {
     (m, name, width) => (name ? String(vars[name]).padStart(Number(width) || 0, '0') : '$'));
 }
 
+// The address an element's BaseURL gives, relative to the parent's address.
+const baseOf = (el, parent) => { const b = kid(el, 'BaseURL'); return b ? new URL(b.textContent.trim(), parent).href : parent; };
+
 // "100-299" to { start: 100, end: 299 }.
 function byteRange(s) {
   const m = /^(\d+)-(\d+)$/.exec(s || '');
@@ -105,28 +108,38 @@ function segmentsOf(levels, base, rep, periodSeconds) {
   };
 }
 
-// Parse a manifest. Returns { live, encrypted, seconds, video: [...], audio: [...], files: [...] }.
-// Each stream: { id, bw, width, height, codecs, init, segments, index, pto, timescale, lang, main }.
+// Parse a manifest. Returns { live, encrypted, seconds, video: [...], audio: [...], files: [...], periods: [...] }.
+// Each stream: { id, bw, width, height, codecs, init, segments, index, pto, timescale, lang, main, set }.
+// A show is often split into several periods (ad breaks). All periods are kept, in order:
+// periods[i] = { seconds, video: [...], audio: [...] }. The top-level video and audio lists come from the
+// longest period (for the quality menu). seconds is the length of all periods together.
 function parseMpd(text, mpdUrl) {
   const doc = new DOMParser().parseFromString(text, 'application/xml');
   const mpd = doc.documentElement;
   if (!mpd || mpd.localName !== 'MPD') throw new Error('i18n:errFormat');
-  const baseOf = (el, parent) => { const b = kid(el, 'BaseURL'); return b ? new URL(b.textContent.trim(), parent).href : parent; };
   const mpdBase = baseOf(mpd, mpdUrl);
   const total = isoSeconds(mpd.getAttribute('mediaPresentationDuration'));
 
-  // Several periods are often ads or intros around the show. Keep the longest one.
-  const periods = kids(mpd, 'Period').map((p, i, all) => {
-    const start = isoSeconds(p.getAttribute('start'));
-    const next = all[i + 1] && all[i + 1].hasAttribute('start') ? isoSeconds(all[i + 1].getAttribute('start')) : total;
-    return { el: p, seconds: p.hasAttribute('duration') ? isoSeconds(p.getAttribute('duration')) : Math.max(0, next - start) };
+  const els = kids(mpd, 'Period');
+  if (!els.length) throw new Error('i18n:errFormat');
+  const out = { live: mpd.getAttribute('type') === 'dynamic', encrypted: false, seconds: 0, video: [], audio: [], files: [], periods: [] };
+  els.forEach((el, i) => {
+    const start = isoSeconds(el.getAttribute('start'));
+    const next = els[i + 1] && els[i + 1].hasAttribute('start') ? isoSeconds(els[i + 1].getAttribute('start')) : total;
+    const seconds = el.hasAttribute('duration') ? isoSeconds(el.getAttribute('duration')) : Math.max(0, next - start);
+    out.periods.push(readPeriod(el, baseOf(el, mpdBase), seconds || (els.length === 1 ? total : 0), out));
   });
-  if (!periods.length) throw new Error('i18n:errFormat');
-  const period = periods.reduce((a, b) => (b.seconds > a.seconds ? b : a));
-  const periodBase = baseOf(period.el, mpdBase);
+  out.periods = out.periods.filter((p) => p.video.length || p.audio.length);
+  out.seconds = out.periods.reduce((n, p) => n + p.seconds, 0) || total;
+  const longest = out.periods.reduce((a, p) => (!a || p.seconds > a.seconds ? p : a), null);
+  if (longest) { out.video = longest.video; out.audio = longest.audio; }
+  return out;
+}
 
-  const out = { live: mpd.getAttribute('type') === 'dynamic', encrypted: false, seconds: period.seconds || total, video: [], audio: [], files: [] };
-  kids(period.el, 'AdaptationSet').forEach((set, setIndex) => {
+// The video and audio streams of one period. Sets out.encrypted and adds to out.files.
+function readPeriod(el, periodBase, seconds, out) {
+  const period = { seconds, video: [], audio: [] };
+  kids(el, 'AdaptationSet').forEach((set, setIndex) => {
     const setBase = baseOf(set, periodBase);
     for (const rep of kids(set, 'Representation')) {
       const get = (name) => rep.getAttribute(name) || set.getAttribute(name) || '';
@@ -136,11 +149,11 @@ function parseMpd(text, mpdUrl) {
       if (!kind) continue; // subtitles, thumbnail images
       if (kids(set, 'ContentProtection').length || kids(rep, 'ContentProtection').length) out.encrypted = true;
       const repBase = baseOf(rep, setBase);
-      const seg = segmentsOf([period.el, set, rep], repBase, rep, out.seconds);
+      const seg = segmentsOf([el, set, rep], repBase, rep, seconds);
       if (kid(rep, 'BaseURL') || kid(set, 'BaseURL')) out.files.push(repBase);
       if (!seg) continue;
       const role = kids(set, 'Role').map((r) => r.getAttribute('value'));
-      out[kind].push({
+      period[kind].push({
         id: rep.getAttribute('id') || '',
         bw: Number(rep.getAttribute('bandwidth')) || 0,
         width: Number(get('width')) || 0,
@@ -156,13 +169,12 @@ function parseMpd(text, mpdUrl) {
   });
   for (const k of ['video', 'audio']) {
     // WebM streams cannot go into MP4 here. Use them only when there is nothing else.
-    const mp4 = out[k].filter((r) => !/webm/i.test(r.mime));
-    if (mp4.length) out[k] = mp4;
-    out[k].sort((a, b) => b.bw - a.bw);
+    const mp4 = period[k].filter((r) => !/webm/i.test(r.mime));
+    if (mp4.length) period[k] = mp4;
+    period[k].sort((a, b) => b.bw - a.bw);
   }
-  return out;
+  return period;
 }
-
 // Segment byte ranges from a sidx box (SegmentBase). `buf` holds the bytes of index.range.
 function sidxSegments(buf, url, indexRange) {
   const b = new Uint8Array(buf);

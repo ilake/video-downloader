@@ -89,9 +89,6 @@
   "errSeparateAudio": {
     "message": "The sound of this video is in a separate stream, in a format that is not supported yet."
   },
-  "warnAds": {
-    "message": "Skipped $1 as ads. Check that the video is complete."
-  },
   "warnLength": {
     "message": "Length $1, expected $2. Some parts may be missing."
   },
@@ -103,5 +100,8 @@
   },
   "errStartFailed": {
     "message": "The download could not start. Try again."
+  },
+  "errNoRange": {
+    "message": "This server does not send parts of a file. The video cannot be downloaded."
   }
 }
