@@ -113,7 +113,8 @@ async function readDash(items) {
   const hidden = new Set();
   await Promise.all(items.filter((x) => x.kind === 'dash').map(async (x) => {
     try {
-      const mpd = parseMpd(await getText(x.url), x.url);
+      x.mpdText = await getText(x.url);
+      const mpd = parseMpd(x.mpdText, x.url);
       x.seconds = mpd.seconds;
       mpd.files.forEach((f) => hidden.add(f));
       const seen = new Set();
@@ -149,13 +150,36 @@ function fileSeconds(url) {
   });
 }
 
-// Thumbnail from the stream itself: turn the first segment into a small MP4,
-// load it in a hidden video and draw one frame. The blob is same-origin, so the canvas stays readable.
+// Thumbnail from an HLS TS stream itself: turn the first segment into a small MP4 and draw one frame.
 async function streamThumb(segmentUrl) {
   const buf = await (await fetch(segmentUrl, { credentials: 'include' })).arrayBuffer();
   const mp4 = tsToMp4([buf]);
-  if (!mp4) return '';
-  const url = URL.createObjectURL(mp4.blob);
+  return mp4 ? frameFrom(mp4.blob) : '';
+}
+
+// A frame from a DASH manifest: lowest video quality, first segment, turned into a small MP4 by fmp4.js.
+// `text`: the manifest, when already loaded.
+async function dashThumb(mpdUrl, text) {
+  const mpd = parseMpd(text ?? await getText(mpdUrl), mpdUrl);
+  const rep = mpd.video[mpd.video.length - 1];
+  if (!rep || mpd.encrypted || !rep.init) return '';
+  const part = async (p) => {
+    const headers = p.range ? { Range: `bytes=${p.range.start}-${p.range.end}` } : {};
+    return (await fetch(p.url, { credentials: 'include', headers })).arrayBuffer();
+  };
+  const segments = rep.segments || sidxSegments(await part(rep.index), rep.index.url, rep.index.range);
+  const seg = segments[0];
+  if (!seg) return '';
+  const remuxer = createFmp4Remuxer();
+  remuxer.addInit('video', await part(rep.init));
+  const out = remuxer.pushSegment('video', await part(seg), seg.range ? seg.range.start : 0);
+  const end = remuxer.finish();
+  return end.hasVideo ? frameFrom(new Blob([end.head, out.video], { type: 'video/mp4' })) : '';
+}
+
+// Load a short MP4 in a hidden video and draw one frame. The blob is same-origin, so the canvas stays readable.
+async function frameFrom(blob) {
+  const url = URL.createObjectURL(blob);
   try {
     return await new Promise((resolve) => {
       const v = document.createElement('video');
@@ -260,9 +284,10 @@ const jobsEl = document.getElementById('jobs');
 const jobRows = new Map(); // job key -> row
 const thumbTried = new Set(); // job keys we already tried to make a thumbnail for
 
-// A frame from a playlist: lowest quality, first real segment.
+// A frame from a playlist or a DASH manifest: lowest quality, first real segment.
 async function thumbFromPlaylist(src) {
   const text = await getText(src);
+  if (/<MPD[\s>]/.test(text.slice(0, 4096))) return dashThumb(src, text);
   let media = src, mediaText = text;
   const variants = [...text.matchAll(/#EXT-X-STREAM-INF:[^\n]*BANDWIDTH=(\d+)[^\n]*\n\s*([^#\s][^\n]*)/g)]
     .map((m) => ({ bw: Number(m[1]), url: new URL(m[2].trim(), src).href }))
@@ -411,7 +436,9 @@ async function main() {
   for (const [item, div] of itemRows) {
     const img = div.querySelector('.thumb img');
     const show = (src) => { if (src) { img.src = src; img.hidden = false; } return src; };
-    const stream = item.firstSegment ? streamThumb(item.firstSegment).catch(() => '') : Promise.resolve('');
+    const stream = item.firstSegment ? streamThumb(item.firstSegment).catch(() => '')
+      : item.kind === 'dash' ? dashThumb(item.url, item.mpdText).catch(() => '')
+      : Promise.resolve('');
     item.thumbReady = stream.then((s) => s || thumbPromise);
     thumbPromise.then((page) => { if (img.hidden) show(page); });
     stream.then(show);
