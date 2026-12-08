@@ -56,23 +56,40 @@ async function getText(url) {
   return (await fetch(url, { credentials: 'include' })).text();
 }
 
-// Length of a media playlist in seconds, and its first real segment. Segments outside the main folder are ads (see dropAds in hls.js).
+// Length of a media playlist in seconds, its first real segment and its fMP4 init segment (EXT-X-MAP).
+// Segments outside the main folder are ads (see dropAds in offscreen.js).
+// A segment or init is { url, range }: range is set for EXT-X-BYTERANGE (part of a file).
 function playlistSeconds(text, base) {
   const segs = [];
-  let dur = 0;
+  let dur = 0, init = null, pending = null;
+  const rangeEnd = {}; // url -> end of its last range: a range without "@offset" continues from there
   for (const raw of text.split(/\r?\n/)) {
     const l = raw.trim();
     if (l.startsWith('#EXTINF:')) dur = parseFloat(l.slice(8)) || 0;
-    else if (l && !l.startsWith('#')) {
+    else if (l.startsWith('#EXT-X-MAP:')) {
+      const uri = (l.match(/URI="([^"]*)"/) || [])[1];
+      const m = (l.match(/BYTERANGE="(\d+)@(\d+)"/) || []);
+      if (uri) init = { url: new URL(uri, base).href, range: m[1] ? { start: Number(m[2]), end: Number(m[2]) + Number(m[1]) - 1 } : null };
+    } else if (l.startsWith('#EXT-X-BYTERANGE:')) {
+      const m = /^(\d+)(?:@(\d+))?$/.exec(l.slice(17).trim());
+      if (m) pending = { length: Number(m[1]), offset: m[2] === undefined ? null : Number(m[2]) };
+    } else if (l && !l.startsWith('#')) {
       const u = new URL(l, base).href;
-      segs.push({ url: u, dir: u.slice(0, u.lastIndexOf('/')), dur });
+      let range = null;
+      if (pending) {
+        const start = pending.offset ?? rangeEnd[u] ?? 0;
+        range = { start, end: start + pending.length - 1 };
+        rangeEnd[u] = range.end + 1;
+        pending = null;
+      }
+      segs.push({ url: u, range, dir: u.slice(0, u.lastIndexOf('/')), dur });
     }
   }
   const counts = {};
   for (const s of segs) counts[s.dir] = (counts[s.dir] || 0) + 1;
   const main = Object.entries(counts).sort((a, b) => b[1] - a[1])[0];
   const keep = main && main[1] / segs.length >= 0.8 ? segs.filter((s) => s.dir === main[0]) : segs;
-  return { seconds: keep.reduce((a, s) => a + s.dur, 0), firstSegment: keep[0]?.url, fmp4: text.includes('#EXT-X-MAP') };
+  return { seconds: keep.reduce((a, s) => a + s.dur, 0), first: keep[0] || null, init };
 }
 
 // Read each HLS playlist once: quality variants and length.
@@ -101,7 +118,7 @@ async function readHls(items) {
       const media = x.variants.length ? x.variants[x.variants.length - 1].url : x.url;
       const info = playlistSeconds(media === x.url ? text : await getText(media), media);
       x.seconds = info.seconds;
-      x.firstSegment = info.fmp4 ? null : info.firstSegment;
+      x.thumbFrom = info.first ? info : null;
     } catch { /* keep the item if the playlist cannot be read */ }
   }));
   return items.filter((x) => !hidden.has(x.url));
@@ -150,11 +167,27 @@ function fileSeconds(url) {
   });
 }
 
-// Thumbnail from an HLS TS stream itself: turn the first segment into a small MP4 and draw one frame.
-async function streamThumb(segmentUrl) {
-  const buf = await (await fetch(segmentUrl, { credentials: 'include' })).arrayBuffer();
-  const mp4 = tsToMp4([buf]);
+// A file, or part of it: { url, range }.
+async function fetchPart(p) {
+  const headers = p.range ? { Range: `bytes=${p.range.start}-${p.range.end}` } : {};
+  return (await fetch(p.url, { credentials: 'include', headers })).arrayBuffer();
+}
+
+// Thumbnail from an HLS stream itself: turn its first segment into a small MP4 and draw one frame.
+// info: from playlistSeconds(). TS segments go through remux.js, fMP4 segments (EXT-X-MAP) through fmp4.js.
+async function segmentThumb(info) {
+  if (info.init) return fmp4Thumb(info.init, info.first);
+  const mp4 = tsToMp4([await fetchPart(info.first)]);
   return mp4 ? frameFrom(mp4.blob) : '';
+}
+
+// One fMP4 init + one media segment: a small video-only MP4, then one frame.
+async function fmp4Thumb(init, seg) {
+  const remuxer = createFmp4Remuxer();
+  remuxer.addInit('main', await fetchPart(init));
+  const out = remuxer.pushSegment('main', await fetchPart(seg), seg.range ? seg.range.start : 0);
+  const end = remuxer.finish();
+  return end.hasVideo ? frameFrom(new Blob([end.head, out.video], { type: 'video/mp4' })) : '';
 }
 
 // A frame from a DASH manifest: lowest video quality, first segment, turned into a small MP4 by fmp4.js.
@@ -163,18 +196,8 @@ async function dashThumb(mpdUrl, text) {
   const mpd = parseMpd(text ?? await getText(mpdUrl), mpdUrl);
   const rep = mpd.video[mpd.video.length - 1];
   if (!rep || mpd.encrypted || !rep.init) return '';
-  const part = async (p) => {
-    const headers = p.range ? { Range: `bytes=${p.range.start}-${p.range.end}` } : {};
-    return (await fetch(p.url, { credentials: 'include', headers })).arrayBuffer();
-  };
-  const segments = rep.segments || sidxSegments(await part(rep.index), rep.index.url, rep.index.range);
-  const seg = segments[0];
-  if (!seg) return '';
-  const remuxer = createFmp4Remuxer();
-  remuxer.addInit('video', await part(rep.init));
-  const out = remuxer.pushSegment('video', await part(seg), seg.range ? seg.range.start : 0);
-  const end = remuxer.finish();
-  return end.hasVideo ? frameFrom(new Blob([end.head, out.video], { type: 'video/mp4' })) : '';
+  const segments = rep.segments || sidxSegments(await fetchPart(rep.index), rep.index.url, rep.index.range);
+  return segments[0] ? fmp4Thumb(rep.init, segments[0]) : '';
 }
 
 // Load a short MP4 in a hidden video and draw one frame. The blob is same-origin, so the canvas stays readable.
@@ -294,7 +317,7 @@ async function thumbFromPlaylist(src) {
     .sort((a, b) => a.bw - b.bw);
   if (variants.length) { media = variants[0].url; mediaText = await getText(media); }
   const info = playlistSeconds(mediaText, media);
-  return info.fmp4 || !info.firstSegment ? '' : streamThumb(info.firstSegment);
+  return info.first ? segmentThumb(info) : '';
 }
 function renderJob(key, job) {
   let row = jobRows.get(key);
@@ -436,7 +459,7 @@ async function main() {
   for (const [item, div] of itemRows) {
     const img = div.querySelector('.thumb img');
     const show = (src) => { if (src) { img.src = src; img.hidden = false; } return src; };
-    const stream = item.firstSegment ? streamThumb(item.firstSegment).catch(() => '')
+    const stream = item.thumbFrom ? segmentThumb(item.thumbFrom).catch(() => '')
       : item.kind === 'dash' ? dashThumb(item.url, item.mpdText).catch(() => '')
       : Promise.resolve('');
     item.thumbReady = stream.then((s) => s || thumbPromise);
