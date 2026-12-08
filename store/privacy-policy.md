@@ -1,0 +1,105 @@
+# Privacy Policy — Simplest Video Downloader
+
+Last updated: December 8, 2026
+
+[繁體中文版在下方](#隱私權政策--超簡單影片下載器)
+
+## Summary
+
+Simplest Video Downloader does not collect, send, sell or share any of your data.
+Everything it does happens in your browser, on your computer.
+
+## What the extension reads, and why
+
+| Data | Why | Where it stays | How long |
+|---|---|---|---|
+| Addresses (URLs) and headers of network requests in your tabs | To find videos that a page plays (.m3u8, .mpd, .mp4 and similar) | In the browser's session storage, on your computer | Until the page reloads, the tab closes or the browser closes |
+| Title of the current tab | To suggest a file name | In the popup, and in the download list | Until the browser closes |
+| A screenshot of the visible part of the current tab | To show a small preview picture next to the video | In the browser's session storage | Until the browser closes |
+| The position of video elements on the page | To cut the preview picture to the video | Not stored | — |
+| Video data | To save the video you asked for | Temporary files in the extension's private storage, then your Downloads folder | Temporary files are deleted after the save, or when you cancel |
+| Your download list (names, progress, errors) | To show progress and let you retry | In the browser's session storage | Until you clear it or the browser closes |
+
+The extension acts only when you open its popup and click Download, except for detection.
+Detection only reads request addresses and headers. It does not read the content of web pages.
+
+## Network requests
+
+The extension downloads a video only from the website that plays it, when you click Download.
+It sends these requests with your browser's cookies for that website, as the website's own player does.
+It sets the Referer header that the website expects.
+
+The extension does not contact any other server.
+It has no analytics, no tracking, no advertising and no remote code.
+
+## Sharing
+
+No data leaves your computer. No data goes to the developer or to third parties.
+No data is sold or used for any purpose other than saving the videos you choose.
+
+## What the extension does not do
+
+- It does not download from YouTube.
+- It does not remove DRM or other copy protection.
+- You must have the right to download the videos you save.
+
+## Changes
+
+If this policy changes, the new version will be on this page, with a new date.
+
+## Contact
+
+[your contact email]
+
+---
+
+# 隱私權政策 — 超簡單影片下載器
+
+最後更新：2026 年 12 月 8 日
+
+## 摘要
+
+超簡單影片下載器不收集、不傳送、不販售、也不分享你的任何資料。
+所有動作都在你的瀏覽器裡、你的電腦上完成。
+
+## 擴充功能會讀取哪些資料，用途是什麼
+
+| 資料 | 用途 | 存在哪裡 | 保留多久 |
+|---|---|---|---|
+| 分頁中網路請求的網址和標頭 | 找出網頁播放的影片（.m3u8、.mpd、.mp4 等） | 瀏覽器的工作階段儲存空間，在你的電腦上 | 到網頁重新載入、分頁關閉或瀏覽器關閉為止 |
+| 目前分頁的標題 | 建議檔名 | popup 和下載列表 | 到瀏覽器關閉為止 |
+| 目前分頁可見部分的截圖 | 在影片旁邊顯示小預覽圖 | 瀏覽器的工作階段儲存空間 | 到瀏覽器關閉為止 |
+| 網頁上影片元素的位置 | 把預覽圖裁成影片的範圍 | 不儲存 | — |
+| 影片資料 | 儲存你要下載的影片 | 擴充功能的私有暫存空間，之後存到你的「下載」資料夾 | 暫存檔在存檔完成或取消後刪除 |
+| 下載列表（名稱、進度、錯誤） | 顯示進度、讓你重試 | 瀏覽器的工作階段儲存空間 | 到你清除或瀏覽器關閉為止 |
+
+除了偵測影片以外，擴充功能只在你打開 popup 並按下「下載」時才會動作。
+偵測影片只讀取請求的網址和標頭，不讀取網頁內容。
+
+## 網路請求
+
+只有在你按下「下載」時，擴充功能才會從播放影片的網站下載影片。
+這些請求會帶上你在該網站的 Cookie，和網站自己的播放器一樣。
+擴充功能也會設定網站要求的 Referer 標頭。
+
+擴充功能不會連線到任何其他伺服器。
+沒有分析、沒有追蹤、沒有廣告，也沒有從遠端載入的程式碼。
+
+## 分享
+
+沒有任何資料會離開你的電腦，也不會傳給開發者或第三方。
+資料不會被販售，除了儲存你選擇的影片以外，也不會用在其他用途。
+
+## 擴充功能不做的事
+
+- 不下載 YouTube 影片。
+- 不移除 DRM 或其他防拷保護。
+- 你必須有權下載你儲存的影片。
+
+## 變更
+
+如果這份政策有變更，新版本會放在這個頁面，並更新日期。
+
+## 聯絡方式
+
+[你的聯絡 email]

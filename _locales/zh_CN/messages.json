@@ -1,9 +1,9 @@
 {
   "extName": {
-    "message": "超简单视频下载器"
+    "message": "超简单视频下载器 – m3u8、DASH 转 MP4"
   },
   "extDesc": {
-    "message": "播放视频，点下载，就得到一个 MP4 文件。"
+    "message": "播放视频，点下载，就得到一个 MP4。HLS（m3u8）和 DASH（mpd）流会自动合成一个文件。"
   },
   "secDownloads": {
     "message": "下载"
