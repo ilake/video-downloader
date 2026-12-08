@@ -49,7 +49,7 @@ If this policy changes, the new version will be on this page, with a new date.
 
 ## Contact
 
-[your contact email]
+If you have questions about this privacy policy, please open an issue on our GitHub repository, or contact us through the Chrome Web Store listing.
 
 ---
 
@@ -102,7 +102,7 @@ If this policy changes, the new version will be on this page, with a new date.
 
 ## 聯絡方式
 
-[你的聯絡 email]
+如果你對這份隱私權政策有疑問，請到我們的 GitHub repository 開 issue，或透過 Chrome Web Store 的商店頁面聯絡我們。
 
 ---
 
@@ -155,7 +155,7 @@ If this policy changes, the new version will be on this page, with a new date.
 
 ## お問い合わせ
 
-[連絡先メールアドレス]
+このプライバシーポリシーについてご質問がある場合は、GitHub リポジトリで issue を作成するか、Chrome ウェブストアの掲載ページからお問い合わせください。
 
 ---
 
@@ -208,4 +208,4 @@ If this policy changes, the new version will be on this page, with a new date.
 
 ## 联系方式
 
-[你的联系邮箱]
+如果你对这份隐私政策有疑问，请到我们的 GitHub 仓库提交 issue，或通过 Chrome 网上应用店的商店页面联系我们。

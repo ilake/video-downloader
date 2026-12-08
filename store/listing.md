@@ -232,8 +232,6 @@ Certify all three statements / 三項聲明都勾選：
 
 The policy text is in `store/privacy-policy.md`. It needs a public URL.
 Publish it on any public page (for example GitHub Pages, a GitHub Gist or Google Sites), then paste the URL.
-Replace `[your contact email]`, `[連絡先メールアドレス]` and `[你的联系邮箱]` in the policy first.
 
 政策內容在 `store/privacy-policy.md`，需要一個公開網址。
 把它放到任何公開頁面（例如 GitHub Pages、GitHub Gist 或 Google 協作平台），再貼上網址。
-先把政策裡的 `[你的聯絡 email]`、`[連絡先メールアドレス]` 和 `[你的联系邮箱]` 換成你的 email。
