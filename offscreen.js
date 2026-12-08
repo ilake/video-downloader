@@ -23,7 +23,7 @@ function parse(text, base) {
   let init = null;
   let encrypted = false;
   let byteRange = false;
-  const audioGroups = {}; // GROUP-ID -> { uri: renditions with their own playlist, muxed: renditions inside the video }
+  const audioGroups = {}; // GROUP-ID -> { uris: renditions with their own playlist (default first), muxed: renditions inside the video }
   const durs = []; // seconds of each segment
   let ended = false;
   let vod = false;
@@ -34,8 +34,10 @@ function parse(text, base) {
     } else if (line.startsWith('#EXT-X-MEDIA:')) {
       const a = attrs(line.slice(13));
       if (a.TYPE === 'AUDIO') {
-        const g = (audioGroups[a['GROUP-ID']] ||= { uri: 0, muxed: 0 });
-        if (a.URI) g.uri++; else g.muxed++;
+        const g = (audioGroups[a['GROUP-ID']] ||= { uris: [], muxed: 0 });
+        if (!a.URI) g.muxed++;
+        else if (a.DEFAULT === 'YES') g.uris.unshift(new URL(a.URI, base).href);
+        else g.uris.push(new URL(a.URI, base).href);
       }
     } else if (line.startsWith('#EXT-X-ENDLIST')) {
       ended = true;
@@ -62,10 +64,10 @@ function parse(text, base) {
       }
     }
   }
-  // Audio in its own playlist only, none inside the video: we would save a silent file.
+  // Audio in its own playlist only, none inside the video: download it too and merge it in.
   for (const v of variants) {
     const g = audioGroups[v.audio];
-    v.separateAudio = Boolean(g && g.uri && !g.muxed);
+    v.audioUrl = g && g.uris.length && !g.muxed ? g.uris[0] : null;
   }
   // No end tag: a live stream. The playlist lists only the last few segments.
   const live = !ended && !vod;
@@ -185,18 +187,31 @@ async function runJob({ job, src, referer, title }, signal) {
   // Many CDNs refuse requests without the page's Referer. The service worker sets it.
   await send({ type: 'referer', job, referer, hosts: hostsOf([src]) });
   let mediaUrl = src;
+  let audioUrl = null;
   let pl = parse(await get(src, 'text', signal), src);
   if (pl.variants.length) {
     const best = pl.variants.sort((a, b) => b.bw - a.bw)[0]; // best quality
-    if (best.separateAudio) throw new Error('i18n:errSeparateAudio');
     mediaUrl = best.url;
-    await send({ type: 'referer', job, referer, hosts: hostsOf([src, mediaUrl]) });
+    audioUrl = best.audioUrl;
+    await send({ type: 'referer', job, referer, hosts: hostsOf([src, mediaUrl, ...(audioUrl ? [audioUrl] : [])]) });
     pl = parse(await get(mediaUrl, 'text', signal), mediaUrl);
   }
-  if (pl.encrypted) throw new Error('i18n:errEncrypted');
-  if (pl.byteRange) throw new Error('i18n:errByteRange');
-  if (!pl.segments.length) throw new Error('i18n:errNoSegments');
-  if (pl.live) throw new Error('i18n:errLive');
+  const check = (p) => {
+    if (p.encrypted) throw new Error('i18n:errEncrypted');
+    if (p.byteRange) throw new Error('i18n:errByteRange');
+    if (!p.segments.length) throw new Error('i18n:errNoSegments');
+    if (p.live) throw new Error('i18n:errLive');
+  };
+  check(pl);
+  // Separate audio playlist: its segments go through the same remuxer, into the audio track.
+  let apl = null;
+  if (audioUrl) {
+    apl = parse(await get(audioUrl, 'text', signal), audioUrl);
+    check(apl);
+    if (pl.init || apl.init) throw new Error('i18n:errSeparateAudio'); // fMP4: not supported yet
+    const aAds = dropAds(apl.segments);
+    apl.segments = apl.segments.filter((_, i) => aAds.keep[i]);
+  }
   const ads = dropAds(pl.segments);
   const sum = (a) => a.reduce((x, y) => x + y, 0);
   const allSeconds = sum(pl.durs);
@@ -208,7 +223,7 @@ async function runJob({ job, src, referer, title }, signal) {
   const notes = [];
   // Real ads are short. A large cut means the "ad" check may have removed part of the show.
   if (adSeconds > 0.1 * allSeconds) notes.push(`i18n:warnAds|${clock(adSeconds)}`);
-  await send({ type: 'referer', job, referer, hosts: hostsOf([src, mediaUrl, ...pl.segments, ...(pl.init ? [pl.init] : [])]) });
+  await send({ type: 'referer', job, referer, hosts: hostsOf([src, mediaUrl, ...pl.segments, ...(pl.init ? [pl.init] : []), ...(apl ? [audioUrl, ...apl.segments] : [])]) });
 
   const root = await opfsReady;
   const id = crypto.randomUUID();
@@ -228,9 +243,9 @@ async function runJob({ job, src, referer, title }, signal) {
   try {
     // mode: 'mp4' (TS remuxed into the video + audio files) or 'raw' (bytes copied as they are)
     let mode = pl.init ? 'raw' : null;
-    const remuxer = pl.init ? null : createTsRemuxer();
+    const remuxer = pl.init ? null : createTsRemuxer({ separateAudio: Boolean(apl) });
     if (pl.init) await files.raw.writer.write(await get(pl.init, 'buffer', signal));
-    const total = pl.segments.length;
+    const total = pl.segments.length + (apl ? apl.segments.length : 0);
 
     await fetchInOrder(pl.segments, async (buf, i) => {
       if (mode !== 'raw') {
@@ -240,6 +255,7 @@ async function runJob({ job, src, referer, title }, signal) {
           await writeAll(files.video, out.video);
           await writeAll(files.audio, out.audio);
         } else {
+          if (apl) throw new Error('i18n:errSeparateAudio'); // cannot keep two TS streams as one file
           mode = 'raw'; // not H.264 + AAC: keep the TS stream as it is
           await files.raw.writer.write(buf);
         }
@@ -249,6 +265,16 @@ async function runJob({ job, src, referer, title }, signal) {
       progress(job, { state: 'downloading', done: i + 1, total, ads: adsSkipped });
     }, signal);
     signal.throwIfAborted();
+    if (apl) {
+      const before = pl.segments.length;
+      await fetchInOrder(apl.segments, async (buf, i) => {
+        const out = remuxer.pushAudio(buf);
+        if (!out) throw new Error('i18n:errSeparateAudio'); // audio is not AAC
+        await writeAll(files.audio, out.audio);
+        progress(job, { state: 'downloading', done: before + i + 1, total, ads: adsSkipped });
+      }, signal);
+      signal.throwIfAborted();
+    }
 
     let parts, ext = 'mp4', type = 'video/mp4';
     if (mode === 'mp4') {

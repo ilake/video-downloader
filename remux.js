@@ -178,14 +178,43 @@ function mp4a(aac) {
 
 // ---- main ----
 
+// Packed audio segments start with an ID3 tag. Its PRIV frame
+// "com.apple.streaming.transportStreamTimestamp" holds the 33-bit start time (90 kHz).
+// Returns that time (or undefined) and where the ADTS data starts.
+const TS_OWNER = 'com.apple.streaming.transportStreamTimestamp';
+function readId3(b) {
+  let start = 0, pts;
+  while (start + 10 <= b.length && b[start] === 0x49 && b[start + 1] === 0x44 && b[start + 2] === 0x33) {
+    const size = (b[start + 6] << 21) | (b[start + 7] << 14) | (b[start + 8] << 7) | b[start + 9];
+    const end = Math.min(b.length, start + 10 + size + (b[start + 5] & 0x10 ? 10 : 0));
+    for (let p = start + 10; p + 10 <= end;) {
+      const id = String.fromCharCode(b[p], b[p + 1], b[p + 2], b[p + 3]);
+      const len = (b[p + 4] << 24) | (b[p + 5] << 16) | (b[p + 6] << 8) | b[p + 7];
+      if (!/^[A-Z0-9]{4}$/.test(id) || len <= 0) break;
+      const body = b.subarray(p + 10, Math.min(end, p + 10 + len));
+      if (id === 'PRIV' && body.length >= TS_OWNER.length + 9 &&
+          String.fromCharCode(...body.subarray(0, TS_OWNER.length)) === TS_OWNER) {
+        const o = TS_OWNER.length + 1; // owner + NUL, then 8 bytes big-endian
+        pts = (body[o + 3] & 1) * 2 ** 32 + ((body[o + 4] << 24) >>> 0) + (body[o + 5] << 16) + (body[o + 6] << 8) + body[o + 7];
+      }
+      p += 10 + len;
+    }
+    start = end;
+  }
+  return { pts, start };
+}
+
 // Streaming remuxer. Feed TS segments in order with push(). Each push returns the
 // video and audio bytes it produced, so the caller can write them to disk and drop them.
 // Only small per-frame facts (size, time, keyframe) stay in memory.
 // finish() returns the last bytes and `head`: ftyp + moov + mdat header.
 // The final file is: head, then all video bytes, then all audio bytes.
-function createTsRemuxer() {
-  let pmtPid = -1, videoPid = -1, audioPid = -1, videoType = 0, audioType = 0, pmtDone = false;
-  const pes = {};
+// With { separateAudio: true } the audio comes from its own playlist through pushAudio(),
+// and any audio inside the video segments is ignored.
+function createTsRemuxer({ separateAudio = false } = {}) {
+  // TS demux state. `main` reads the video segments, `side` reads separate audio segments.
+  const newDemux = () => ({ pmtPid: -1, videoPid: -1, audioPid: -1, videoType: 0, audioType: 0, pmtDone: false, pes: {} });
+  const main = newDemux(), side = newDemux();
   const vSizes = [], vPts = [], vDts = [], vKeys = [];
   const aSizes = [];
   let vBytes = 0, aBytes = 0;
@@ -281,8 +310,8 @@ function createTsRemuxer() {
     if (i < b.length) aacLeft = b.slice(i);
   }
 
-  function flush(pid) {
-    const q = pes[pid];
+  function flush(d, pid) {
+    const q = d.pes[pid];
     if (!q || !q.size) return;
     const buf = concatBytes(q.chunks, q.size);
     q.chunks = [];
@@ -292,11 +321,12 @@ function createTsRemuxer() {
     const pts = flags & 0x80 ? unwrap(readTs(buf, 9)) : undefined;
     const dts = flags & 0x40 ? unwrap(readTs(buf, 14)) : undefined;
     const payload = buf.subarray(9 + buf[8]);
-    if (pid === videoPid) onVideo(payload, pts, dts);
-    else onAudio(payload, pts);
+    if (d === side) { if (pid === d.audioPid) onAudio(payload, pts); }
+    else if (pid === d.videoPid) onVideo(payload, pts, dts);
+    else if (!separateAudio) onAudio(payload, pts);
   }
 
-  function packet(b, off) {
+  function packet(d, b, off) {
     const pusi = b[off + 1] & 0x40;
     const pid = ((b[off + 1] & 0x1f) << 8) | b[off + 2];
     const afc = (b[off + 3] >> 4) & 3;
@@ -309,12 +339,12 @@ function createTsRemuxer() {
       if (pusi) p += b[p] + 1;
       const secLen = ((b[p + 1] & 0x0f) << 8) | b[p + 2];
       for (let i = p + 8; i + 4 <= Math.min(p + 3 + secLen - 4, end); i += 4) {
-        if (((b[i] << 8) | b[i + 1]) !== 0) { pmtPid = ((b[i + 2] & 0x1f) << 8) | b[i + 3]; break; }
+        if (((b[i] << 8) | b[i + 1]) !== 0) { d.pmtPid = ((b[i + 2] & 0x1f) << 8) | b[i + 3]; break; }
       }
       return;
     }
-    if (pid === pmtPid) {
-      if (pmtDone) return;
+    if (pid === d.pmtPid) {
+      if (d.pmtDone) return;
       if (pusi) p += b[p] + 1;
       const secLen = ((b[p + 1] & 0x0f) << 8) | b[p + 2];
       const infoLen = ((b[p + 10] & 0x0f) << 8) | b[p + 11];
@@ -323,16 +353,16 @@ function createTsRemuxer() {
         const st = b[i];
         const esPid = ((b[i + 1] & 0x1f) << 8) | b[i + 2];
         const esInfo = ((b[i + 3] & 0x0f) << 8) | b[i + 4];
-        if ([0x1b, 0x24, 0x02, 0x10].includes(st) && videoPid < 0) { videoPid = esPid; videoType = st; }
-        if ([0x0f, 0x03, 0x04, 0x81, 0x87, 0x11].includes(st) && audioPid < 0) { audioPid = esPid; audioType = st; }
+        if ([0x1b, 0x24, 0x02, 0x10].includes(st) && d.videoPid < 0) { d.videoPid = esPid; d.videoType = st; }
+        if ([0x0f, 0x03, 0x04, 0x81, 0x87, 0x11].includes(st) && d.audioPid < 0) { d.audioPid = esPid; d.audioType = st; }
         i += 5 + esInfo;
       }
-      pmtDone = true;
+      d.pmtDone = true;
       return;
     }
-    if (pid === videoPid || pid === audioPid) {
-      if (pusi) flush(pid);
-      const q = (pes[pid] ||= { chunks: [], size: 0 });
+    if (pid === d.videoPid || pid === d.audioPid) {
+      if (pusi) flush(d, pid);
+      const q = (d.pes[pid] ||= { chunks: [], size: 0 });
       // Copy: the segment buffer must not stay alive just for this piece.
       const c = b.slice(p, end);
       q.chunks.push(c);
@@ -422,16 +452,36 @@ function createTsRemuxer() {
       let off = 0;
       while (off + 188 <= b.length) {
         if (b[off] !== 0x47) { off++; continue; }
-        packet(b, off);
+        packet(main, b, off);
         off += 188;
       }
-      if (videoType && videoType !== 0x1b) return null; // only H.264 video
-      if (audioType && audioType !== 0x0f) return null; // only AAC audio
+      if (main.videoType && main.videoType !== 0x1b) return null; // only H.264 video
+      if (!separateAudio && main.audioType && main.audioType !== 0x0f) return null; // only AAC audio
+      return drain();
+    },
+    // One segment of the separate audio playlist: TS, or packed audio (ADTS AAC after an ID3 tag).
+    // Returns null when the audio is not AAC.
+    pushAudio(arrayBuffer) {
+      const b = new Uint8Array(arrayBuffer);
+      if (b[0] === 0x47) {
+        let off = 0;
+        while (off + 188 <= b.length) {
+          if (b[off] !== 0x47) { off++; continue; }
+          packet(side, b, off);
+          off += 188;
+        }
+        if (side.audioType && side.audioType !== 0x0f) return null;
+      } else {
+        const { pts, start } = readId3(b);
+        if (b[start] !== 0xff || (b[start + 1] & 0xf6) !== 0xf0) return null; // not ADTS AAC
+        onAudio(b.subarray(start), pts === undefined ? undefined : unwrap(pts));
+      }
       return drain();
     },
     finish() {
-      flush(videoPid);
-      flush(audioPid);
+      flush(main, main.videoPid);
+      flush(main, main.audioPid);
+      flush(side, side.audioPid);
       onVideo(new Uint8Array(0), undefined, undefined, true); // the kept last NAL
       if (au?.hasSlice) { emitAu(); au = null; }
       return { ...drain(), ...buildHead() };

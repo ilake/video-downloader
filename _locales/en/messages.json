@@ -90,7 +90,7 @@
     "message": "This is a live stream. Only finished videos can be saved."
   },
   "errSeparateAudio": {
-    "message": "The sound of this video is in a separate stream. Not supported yet."
+    "message": "The sound of this video is in a separate stream, in a format that is not supported yet."
   },
   "warnAds": {
     "message": "Skipped $1 as ads. Check that the video is complete."
