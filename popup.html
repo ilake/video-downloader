@@ -53,21 +53,9 @@
   svg { display: block; }
   [hidden] { display: none !important; }
 
-  /* Header */
-  .app { display: flex; align-items: center; gap: 8px; margin: 0 2px 12px; }
-  .app .logo {
-    width: 24px; height: 24px; border-radius: 7px; display: grid; place-items: center;
-    background: var(--accent); color: #fff;
-  }
-  .app .name { font-weight: 650; font-size: 14px; letter-spacing: -.01em; }
-
   /* Section heads */
   .head { display: flex; align-items: center; gap: 6px; margin: 0 2px 8px; }
   .head h2 { margin: 0; font-size: 12px; font-weight: 600; color: var(--muted); }
-  .head .count {
-    min-width: 18px; padding: 0 6px; border-radius: 9px; background: var(--surface-2);
-    color: var(--muted); font-size: 11px; font-weight: 600; text-align: center; line-height: 18px;
-  }
   .head .link {
     margin-left: auto; border: 0; background: none; padding: 2px 6px; border-radius: 6px;
     color: var(--muted); font-size: 12px; cursor: pointer;
@@ -115,12 +103,7 @@
   .name .ext { color: var(--muted); font-weight: 600; font-size: 12.5px; }
   .name .pen { color: var(--muted); opacity: 0; transition: opacity .15s; margin-left: auto; flex: none; }
   .name:hover .pen { opacity: 1; }
-  .meta { display: flex; align-items: center; gap: 6px; margin-top: 4px; color: var(--muted); font-size: 12px; }
-  .tag {
-    padding: 0 6px; border-radius: 5px; font-size: 10.5px; font-weight: 700; letter-spacing: .04em;
-    line-height: 18px; background: var(--accent-soft); color: var(--accent);
-  }
-  .tag.dash { background: var(--surface-2); color: var(--muted); }
+  .meta { margin-top: 4px; color: var(--muted); font-size: 12px; }
   .controls { display: flex; align-items: center; gap: 8px; margin-top: auto; padding-top: 8px; }
   .quality {
     appearance: none; height: 30px; padding: 0 26px 0 10px; border-radius: 8px; cursor: pointer;
@@ -160,6 +143,7 @@
   }
   .icon:hover { background: var(--surface-2); color: var(--text); }
   .icon.cancel:hover { color: var(--err); }
+  .icon.show:hover { color: var(--accent); }
 
   /* Empty state */
   .empty { padding: 22px 12px; text-align: center; border-radius: var(--radius); border: 1px dashed var(--border); }
@@ -169,14 +153,9 @@
 </style>
 </head>
 <body>
-  <div class="app">
-    <div class="logo"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg></div>
-    <div class="name" data-i18n="extName"></div>
-  </div>
-
   <section id="jobs" hidden>
     <div class="head">
-      <h2 data-i18n="secDownloads"></h2><span class="count"></span>
+      <h2 data-i18n="secDownloads"></h2>
       <button class="link clear-done" data-i18n="clearDone" hidden></button>
     </div>
     <div class="jobs rows"></div>
@@ -184,8 +163,7 @@
 
   <section>
     <div class="head">
-      <h2 data-i18n="secDetected"></h2><span class="count" id="detectedCount" hidden></span>
-      <button class="link" id="clear" data-i18n="clearList"></button>
+      <h2 data-i18n="secDetected"></h2>
     </div>
     <div id="list"></div>
   </section>
@@ -198,7 +176,7 @@
           <input class="title" spellcheck="false"><span class="ext"></span>
           <svg class="pen" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16v4z"/></svg>
         </label>
-        <div class="meta"><span class="tag"></span><span class="info"></span></div>
+        <div class="meta" hidden></div>
         <div class="controls">
           <select class="quality" hidden></select>
           <button class="dl"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg><span class="label"></span></button>
@@ -215,6 +193,7 @@
         <div class="progress"><div class="bar"><span></span></div><div class="ptext"></div></div>
       </div>
       <div class="jbtns">
+        <button class="icon show"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></button>
         <button class="icon retry"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5"/></svg></button>
         <button class="icon cancel"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
       </div>

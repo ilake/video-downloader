@@ -1,9 +1,9 @@
 {
   "extName": {
-    "message": "影片下載器"
+    "message": "超簡單影片下載器"
   },
   "extDesc": {
-    "message": "下載網頁上的影片。HLS 串流會自動合併成一個 MP4 檔。"
+    "message": "播放影片，按下載，就得到一個 MP4 檔。"
   },
   "secDownloads": {
     "message": "下載"
@@ -14,20 +14,11 @@
   "clearDone": {
     "message": "清除已完成"
   },
-  "clearList": {
-    "message": "清除"
-  },
   "stateQueued": {
     "message": "排隊中"
   },
   "stateReading": {
     "message": "讀取播放清單…"
-  },
-  "stateDownloading": {
-    "message": "片段 $1 / $2"
-  },
-  "adsSkipped": {
-    "message": "已略過 $1 個廣告片段"
   },
   "stateMerging": {
     "message": "合併成 MP4…"
@@ -62,17 +53,11 @@
   "quality": {
     "message": "畫質"
   },
-  "listCleared": {
-    "message": "已清除"
-  },
   "emptyTitle": {
     "message": "還沒偵測到影片"
   },
   "emptyHint": {
     "message": "先在頁面上按播放，再打開這裡。"
-  },
-  "unsupported": {
-    "message": "不支援"
   },
   "noteTs": {
     "message": "編碼不是 H.264＋AAC，存成 .ts"
@@ -94,5 +79,11 @@
   },
   "errSaveInterrupted": {
     "message": "存檔被中斷或取消。"
+  },
+  "statePercent": {
+    "message": "下載中 $1%"
+  },
+  "btnShowFile": {
+    "message": "在資料夾中顯示"
   }
 }

@@ -205,12 +205,12 @@ function jobStatus(job) {
     case 'queued': return { pct: 0, text: t('stateQueued') };
     case 'downloading': {
       if (!job.total) return { pct: 0, text: t('stateReading') };
-      const ads = job.ads ? ' · ' + t('adsSkipped', job.ads) : '';
-      return { pct: (job.done / job.total) * 95, text: t('stateDownloading', job.done, job.total) + ads }; // last 5%: merge + save
+      const pct = (job.done / job.total) * 95; // last 5%: merge + save
+      return { pct, text: t('statePercent', Math.floor(pct)) };
     }
     case 'merging': return { pct: 96, text: t('stateMerging') };
     case 'saving': return { pct: 98, text: t('stateSaving') };
-    case 'done': return { pct: 100, text: [t('stateDone'), job.name, tr(job.note)].filter(Boolean).join(' · ') };
+    case 'done': return { pct: 100, text: [t('stateDone'), tr(job.note)].filter(Boolean).join(' · ') };
     default: return { pct: 100, text: t('stateFailed', tr(job.error)) };
   }
 }
@@ -247,6 +247,7 @@ function renderJob(key, job) {
     row = fromTemplate('tpl-job');
     row.querySelector('.retry').title = t('btnRetry');
     row.querySelector('.cancel').title = t('btnCancel');
+    row.querySelector('.show').title = t('btnShowFile');
     const job = key.slice(4);
     row.querySelector('.cancel').onclick = () => chrome.runtime.sendMessage({ type: 'cancel', job });
     row.querySelector('.retry').onclick = () => chrome.runtime.sendMessage({ type: 'retry', job });
@@ -268,8 +269,10 @@ function renderJob(key, job) {
   row.querySelector('.ptext').textContent = text;
   row.querySelector('.cancel').hidden = !BUSY.includes(job.state);
   row.querySelector('.retry').hidden = job.state !== 'error';
+  const show = row.querySelector('.show');
+  show.hidden = !(job.state === 'done' && job.downloadId);
+  show.onclick = () => chrome.downloads.show(job.downloadId);
   jobsEl.hidden = jobRows.size === 0;
-  jobsEl.querySelector('.count').textContent = jobRows.size;
   jobsEl.querySelector('.clear-done').hidden = ![...jobRows.values()].some((r) => /done|error/.test(r.querySelector('.progress').className));
 }
 
@@ -304,29 +307,19 @@ async function main() {
   showJobs((k, job) => { if (rows.has(k)) itemState(rows.get(k), job); });
   const items = await readHls((await chrome.storage.session.get(key))[key] || []);
 
-  document.getElementById('clear').onclick = async () => {
-    await chrome.storage.session.remove(key);
-    chrome.action.setBadgeText({ tabId: tab.id, text: '' });
-    showEmpty('listCleared');
-    document.getElementById('detectedCount').hidden = true;
-  };
-
-  if (!items.length) {
+  // DASH cannot be downloaded yet: do not list it.
+  const usable = items.filter((item) => item.kind !== 'dash');
+  if (!usable.length) {
     showEmpty('emptyTitle', 'emptyHint');
     return;
   }
-  const countEl = document.getElementById('detectedCount');
-  countEl.textContent = items.length;
-  countEl.hidden = false;
 
   const itemRows = [];
-  for (const item of items.slice().reverse()) {
+  for (const item of usable.slice().reverse()) {
     const div = fromTemplate('tpl-item');
-    const tag = div.querySelector('.tag');
-    tag.textContent = item.kind === 'file' ? extOf(item).toUpperCase() : item.kind.toUpperCase();
-    tag.classList.add(item.kind);
-    div.querySelector('.info').textContent =
-      item.kind === 'file' ? fmtSize(item.size) : item.kind === 'dash' ? t('unsupported') : '';
+    const meta = div.querySelector('.meta');
+    meta.textContent = item.kind === 'file' ? fmtSize(item.size) : '';
+    meta.hidden = !meta.textContent;
     div.querySelector('.name').title = t('editName');
     div.querySelector('.quality').title = t('quality');
     div.querySelector('.dl .label').textContent = t('btnDownload');
@@ -337,16 +330,15 @@ async function main() {
     else if (item.kind === 'file') fileSeconds(item.url).then(setDur);
 
     const quality = div.querySelector('.quality');
-    if (item.variants?.length) {
-      for (const v of item.variants) quality.add(new Option(v.label, v.url));
-      quality.hidden = false;
-    }
+    const variants = item.variants || [];
+    for (const v of variants) quality.add(new Option(v.label, v.url));
+    quality.hidden = variants.length < 2; // one choice: nothing to pick
 
     // The name box shows the final file name: page title + quality. The user can edit it.
     const title = div.querySelector('.title');
     const ext = item.kind === 'file' ? extOf(item) : 'mp4';
     div.querySelector('.ext').textContent = '.' + ext;
-    const autoName = () => safeName(tab.title) + (quality.hidden ? '' : ' ' + quality.selectedOptions[0].text);
+    const autoName = () => safeName(tab.title) + (variants.length ? ' ' + quality.selectedOptions[0].text : '');
     title.value = autoName();
     let edited = false;
     title.oninput = () => { edited = true; };
@@ -356,7 +348,6 @@ async function main() {
     rows.set(jobKey, div);
     itemRows.push([item, div]);
     const dl = div.querySelector('.dl');
-    if (item.kind === 'dash') dl.disabled = true;
     dl.onclick = async () => {
       const base = safeName(title.value);
       if (item.kind === 'file') {
@@ -365,7 +356,7 @@ async function main() {
         dl.disabled = true;
         return;
       }
-      const src = quality.hidden ? item.url : quality.value;
+      const src = variants.length ? quality.value : item.url;
       itemState(div, { state: 'queued' });
       const img = div.querySelector('.thumb img');
       // The service worker runs the job in a hidden offscreen document. It keeps going after this popup closes.

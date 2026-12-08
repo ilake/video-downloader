@@ -1,9 +1,9 @@
 {
   "extName": {
-    "message": "Video Downloader"
+    "message": "Simplest Video Downloader"
   },
   "extDesc": {
-    "message": "Download videos from any page. HLS streams are merged into one MP4 file."
+    "message": "Play a video, click Download, get one MP4 file."
   },
   "secDownloads": {
     "message": "Downloads"
@@ -14,20 +14,11 @@
   "clearDone": {
     "message": "Clear finished"
   },
-  "clearList": {
-    "message": "Clear"
-  },
   "stateQueued": {
     "message": "Queued"
   },
   "stateReading": {
     "message": "Reading playlist…"
-  },
-  "stateDownloading": {
-    "message": "Segment $1 of $2"
-  },
-  "adsSkipped": {
-    "message": "$1 ad segments skipped"
   },
   "stateMerging": {
     "message": "Merging into MP4…"
@@ -62,17 +53,11 @@
   "quality": {
     "message": "Quality"
   },
-  "listCleared": {
-    "message": "List cleared"
-  },
   "emptyTitle": {
     "message": "No videos found yet"
   },
   "emptyHint": {
     "message": "Play the video on the page, then open this again."
-  },
-  "unsupported": {
-    "message": "Not supported"
   },
   "noteTs": {
     "message": "Not H.264 + AAC, saved as .ts"
@@ -94,5 +79,11 @@
   },
   "errSaveInterrupted": {
     "message": "Saving was interrupted or cancelled."
+  },
+  "statePercent": {
+    "message": "Downloading $1%"
+  },
+  "btnShowFile": {
+    "message": "Show in folder"
   }
 }

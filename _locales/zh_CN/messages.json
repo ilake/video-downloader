@@ -1,9 +1,9 @@
 {
   "extName": {
-    "message": "视频下载器"
+    "message": "超简单视频下载器"
   },
   "extDesc": {
-    "message": "下载网页上的视频。HLS 串流会自动合并为一个 MP4 文件。"
+    "message": "播放视频，点下载，就得到一个 MP4 文件。"
   },
   "secDownloads": {
     "message": "下载"
@@ -14,20 +14,11 @@
   "clearDone": {
     "message": "清除已完成"
   },
-  "clearList": {
-    "message": "清除"
-  },
   "stateQueued": {
     "message": "排队中"
   },
   "stateReading": {
     "message": "读取播放列表…"
-  },
-  "stateDownloading": {
-    "message": "片段 $1 / $2"
-  },
-  "adsSkipped": {
-    "message": "已跳过 $1 个广告片段"
   },
   "stateMerging": {
     "message": "合并为 MP4…"
@@ -62,17 +53,11 @@
   "quality": {
     "message": "画质"
   },
-  "listCleared": {
-    "message": "已清除"
-  },
   "emptyTitle": {
     "message": "还没检测到视频"
   },
   "emptyHint": {
     "message": "先在页面上播放视频，再打开这里。"
-  },
-  "unsupported": {
-    "message": "不支持"
   },
   "noteTs": {
     "message": "编码不是 H.264＋AAC，已存为 .ts"
@@ -94,5 +79,11 @@
   },
   "errSaveInterrupted": {
     "message": "保存被中断或取消。"
+  },
+  "statePercent": {
+    "message": "下载中 $1%"
+  },
+  "btnShowFile": {
+    "message": "在文件夹中显示"
   }
 }

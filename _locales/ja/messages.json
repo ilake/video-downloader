@@ -1,9 +1,9 @@
 {
   "extName": {
-    "message": "動画ダウンローダー"
+    "message": "かんたん動画ダウンローダー"
   },
   "extDesc": {
-    "message": "ページ上の動画をダウンロード。HLS ストリームは 1 つの MP4 ファイルに結合します。"
+    "message": "動画を再生してダウンロードを押すだけで、MP4 ファイルが 1 つ手に入ります。"
   },
   "secDownloads": {
     "message": "ダウンロード"
@@ -14,20 +14,11 @@
   "clearDone": {
     "message": "完了を消去"
   },
-  "clearList": {
-    "message": "消去"
-  },
   "stateQueued": {
     "message": "待機中"
   },
   "stateReading": {
     "message": "プレイリストを読み込み中…"
-  },
-  "stateDownloading": {
-    "message": "セグメント $1 / $2"
-  },
-  "adsSkipped": {
-    "message": "広告セグメント $1 個をスキップ"
   },
   "stateMerging": {
     "message": "MP4 に結合中…"
@@ -62,17 +53,11 @@
   "quality": {
     "message": "画質"
   },
-  "listCleared": {
-    "message": "消去しました"
-  },
   "emptyTitle": {
     "message": "まだ動画が見つかりません"
   },
   "emptyHint": {
     "message": "ページで動画を再生してから、もう一度開いてください。"
-  },
-  "unsupported": {
-    "message": "非対応"
   },
   "noteTs": {
     "message": "H.264＋AAC ではないため .ts で保存"
@@ -94,5 +79,11 @@
   },
   "errSaveInterrupted": {
     "message": "保存が中断またはキャンセルされました。"
+  },
+  "statePercent": {
+    "message": "ダウンロード中 $1%"
+  },
+  "btnShowFile": {
+    "message": "フォルダで表示"
   }
 }

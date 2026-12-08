@@ -232,7 +232,7 @@ chrome.downloads.onChanged.addListener(async (d) => {
   if (d.state.current === 'complete') {
     const [item] = await chrome.downloads.search({ id: d.id });
     const name = item ? item.filename.split(/[\\/]/).pop() : info.filename;
-    await updateJob(info.job, { state: 'done', name, note: info.note });
+    await updateJob(info.job, { state: 'done', name, note: info.note, downloadId: d.id });
   } else {
     await updateJob(info.job, { state: 'error', error: 'i18n:errSaveInterrupted' });
   }
