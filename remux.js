@@ -145,8 +145,12 @@ function trak(t) {
   const header = isVideo ? fullBox('vmhd', 0, 1, new Uint8Array(8)) : fullBox('smhd', 0, 0, new Uint8Array(4));
   const dinf = box('dinf', fullBox('dref', 0, 0, u32(1), fullBox('url ', 0, 1)));
   const sttsRuns = runs(t.durations);
+  const entries = t.entries || [t.sampleEntry];
+  // chunks: [{ count, entry (1-based), offset }]. Default: all samples in one chunk at `offset`.
+  const chunks = t.chunks || [{ count: t.sizes.length, entry: 1, offset: t.offset }];
   const tables = [
-    fullBox('stsd', 0, 0, u32(1), t.sampleEntry),
+    // entries: several sample entries (codec setups), used by `chunks`. Else one: sampleEntry.
+    fullBox('stsd', 0, 0, u32(entries.length), ...entries),
     fullBox('stts', 0, 0, u32(sttsRuns.length), u32Table(sttsRuns.flat())),
   ];
   if (t.ctts && t.ctts.some((c) => c !== 0)) {
@@ -155,9 +159,9 @@ function trak(t) {
   }
   if (t.keys) tables.push(fullBox('stss', 0, 0, u32(t.keys.length), u32Table(t.keys)));
   tables.push(
-    fullBox('stsc', 0, 0, u32(1), u32(1), u32(t.sizes.length), u32(1)),
+    fullBox('stsc', 0, 0, u32(chunks.length), u32Table(chunks.flatMap((c, i) => [i + 1, c.count, c.entry]))),
     fullBox('stsz', 0, 0, u32(0), u32(t.sizes.length), u32Table(t.sizes)),
-    fullBox('co64', 0, 0, u32(1), u64(t.offset)),
+    fullBox('co64', 0, 0, u32(chunks.length), ...chunks.map((c) => u64(c.offset))),
   );
   return box('trak', tkhd, box('edts', elst),
     box('mdia', mdhd, hdlr, box('minf', header, dinf, box('stbl', ...tables))));

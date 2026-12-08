@@ -85,6 +85,22 @@ function readInit(buf) {
   return out;
 }
 
+const sameBytes = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+
+// One chunk per run of samples with the same sample entry: { count, entry (1-based), offset }.
+// The samples of a track are stored one after another from `offset` on.
+function chunksOf(t, offset) {
+  const out = [];
+  let at = offset;
+  t.runs.forEach((r, i) => {
+    const end = i + 1 < t.runs.length ? t.runs[i + 1].start : t.sizes.length;
+    if (end === r.start) return;
+    out.push({ count: end - r.start, entry: r.entry + 1, offset: at });
+    for (let k = r.start; k < end; k++) at += t.sizes[k];
+  });
+  return out;
+}
+
 function createFmp4Remuxer() {
   const tracks = {}; // kind -> track: at most one video and one audio track in the output
   const routes = {}; // source -> { trackId -> { track, scale, defaults } }
@@ -93,7 +109,8 @@ function createFmp4Remuxer() {
   // A kind that is already taken by another source is ignored: the first source wins.
   // Calling it again for the same source starts its next part (a DASH period): the samples that follow
   // are added to the same track, with times converted to that track's timescale.
-  // The first init of a track sets the sample entry (codec setup) for the whole track.
+  // A part whose codec setup (sample entry) differs gets its own entry in the track (stsd), so that
+  // players read its samples with the right setup. Dimensions and timescale stay those of the first init.
   // pto: presentation time offset of the source, in seconds (DASH).
   function addInit(source, initBuf, pto = 0) {
     const route = (routes[source] = {});
@@ -101,11 +118,22 @@ function createFmp4Remuxer() {
       const t = tracks[info.kind];
       if (t && t.source !== source) continue;
       if (t) {
-        route[info.trackId] = { track: t, scale: t.timescale / info.timescale, defaults: info.defaults };
+        // shift: this part's edit list delay (B-frames). The track's own edit list covers only the first part,
+        // so later parts take it off their composition offsets.
+        route[info.trackId] = { track: t, scale: t.timescale / info.timescale, defaults: info.defaults, shift: info.shift };
+        let entry = t.entries.findIndex((e) => sameBytes(e, info.sampleEntry));
+        if (entry < 0) entry = t.entries.push(info.sampleEntry) - 1;
+        const last = t.runs[t.runs.length - 1];
+        if (last.start === t.sizes.length) last.entry = entry; // no samples yet with the previous entry
+        else if (last.entry !== entry) t.runs.push({ start: t.sizes.length, entry });
         continue;
       }
-      tracks[info.kind] = { ...info, source, pto, sizes: [], durations: [], ctts: [], keys: [], firstDts: null, bytes: 0 };
-      route[info.trackId] = { track: tracks[info.kind], scale: 1, defaults: info.defaults };
+      tracks[info.kind] = {
+        ...info, source, pto, sizes: [], durations: [], ctts: [], keys: [], firstDts: null, bytes: 0,
+        entries: [info.sampleEntry], // sample entries (stsd)
+        runs: [{ start: 0, entry: 0 }], // from sample `start` on, samples use entries[entry]
+      };
+      route[info.trackId] = { track: tracks[info.kind], scale: 1, defaults: info.defaults, shift: 0 };
     }
   }
 
@@ -158,7 +186,7 @@ function createFmp4Remuxer() {
             out[t.kind].push(bytes);
             t.sizes.push(size);
             t.durations.push(r.scale === 1 ? dur : Math.round(dur * r.scale));
-            t.ctts.push(r.scale === 1 ? cto : Math.round(cto * r.scale));
+            t.ctts.push(Math.round((cto - r.shift) * r.scale));
             if (!((flags >> 16) & 1)) t.keys.push(t.sizes.length); // not "non-sync": a keyframe
             t.bytes += size;
           }
@@ -185,8 +213,14 @@ function createFmp4Remuxer() {
       let dts = 0, firstPts = Infinity;
       for (let i = 0; i < Math.min(16, t.sizes.length); i++) { firstPts = Math.min(firstPts, dts + t.ctts[i]); dts += t.durations[i]; }
       const mediaDur = t.durations.reduce((x, y) => x + y, 0);
+      // End of the last shown sample, in media time with the shifted offsets. With B-frames it is later than mediaDur.
+      let endPts = 0;
+      for (let i = t.sizes.length - 1, d = mediaDur; i >= Math.max(0, t.sizes.length - 16); i--) {
+        d -= t.durations[i];
+        endPts = Math.max(endPts, d + ctts[i] + t.durations[i]);
+      }
       info[t.kind] = {
-        ctts, mediaDur,
+        ctts, mediaDur, endPts,
         mediaStart: Math.max(0, firstPts - minCts), // edit list skips to the first shown sample
         start: ((t.firstDts || 0) + firstPts - t.shift) / t.timescale - t.pto,
       };
@@ -205,7 +239,7 @@ function createFmp4Remuxer() {
         let delay = x.start - t0;
         if (delay > 10) delay = 0; // broken timestamps: do not insert a long gap
         const mediaStart = x.mediaStart + (delay < 0 ? Math.round(-delay * t.timescale) : 0);
-        const showDur = x.mediaDur - mediaStart;
+        const showDur = x.endPts - mediaStart;
         const edits = [];
         if (delay > 0.001) edits.push({ dur: Math.round(delay * MOVIE_SCALE), mediaTime: -1 });
         edits.push({ dur: Math.round((showDur / t.timescale) * MOVIE_SCALE), mediaTime: mediaStart });
@@ -213,9 +247,9 @@ function createFmp4Remuxer() {
         movieDur = Math.max(movieDur, trackDur);
         traks.push(trak({
           id: i + 1, kind: t.kind, movieDur: trackDur, timescale: t.timescale, mediaDur: x.mediaDur,
-          width: t.width, height: t.height, edits, sampleEntry: t.sampleEntry,
+          width: t.width, height: t.height, edits, entries: t.entries,
           durations: t.durations, ctts: x.ctts, keys: t.kind === 'video' ? t.keys : null,
-          sizes: t.sizes, offset: offsets[t.kind],
+          sizes: t.sizes, offset: offsets[t.kind], chunks: chunksOf(t, offsets[t.kind]),
         }));
       });
       const mvhd = fullBox('mvhd', 0, 0, u32(0), u32(0), u32(MOVIE_SCALE), u32(movieDur), u32(0x00010000), u16(0x0100),

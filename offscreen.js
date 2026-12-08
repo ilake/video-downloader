@@ -21,7 +21,9 @@ function parse(text, base) {
   const variants = [];
   const segments = [];
   let pendingVariant = null;
-  let init = null;
+  let init = null; // the EXT-X-MAP in force
+  const inits = []; // every EXT-X-MAP, in order
+  const segInit = []; // index in inits of each segment's init, or -1 (TS)
   let encrypted = false;
   const ranges = []; // byte range of each segment, or null for the whole file
   let pendingRange = null;
@@ -54,6 +56,9 @@ function parse(text, base) {
       init = { url: new URL(a.URI, base).href, range: null };
       const m = /^(\d+)(?:@(\d+))?$/.exec(a.BYTERANGE || '');
       if (m) { const start = Number(m[2] || 0); init.range = { start, end: start + Number(m[1]) - 1 }; } // no "@offset": from byte 0
+      // The same map again (often after an ad break) reuses the earlier entry.
+      const same = inits.findIndex((x) => x.url === init.url && JSON.stringify(x.range) === JSON.stringify(init.range));
+      if (same < 0) inits.push(init); else init = inits[same];
     } else if (line.startsWith('#EXT-X-BYTERANGE:')) {
       const m = /^(\d+)(?:@(\d+))?$/.exec(line.slice(17).trim());
       if (m) pendingRange = { length: Number(m[1]), offset: m[2] === undefined ? null : Number(m[2]) };
@@ -66,6 +71,7 @@ function parse(text, base) {
         pendingVariant = null;
       } else {
         segments.push(url);
+        segInit.push(init ? inits.indexOf(init) : -1);
         durs.push(segDur);
         segDur = 0;
         let range = null;
@@ -86,7 +92,9 @@ function parse(text, base) {
   }
   // No end tag: a live stream. The playlist lists only the last few segments.
   const live = !ended && !vod;
-  return { variants, segments, ranges, durs, init, encrypted, live };
+  // fMP4 when the segments have a map. A playlist that mixes TS and fMP4 segments is not supported.
+  if (segInit.some((x) => x < 0) && segInit.some((x) => x >= 0)) throw new Error('i18n:errFormat');
+  return { variants, segments, ranges, durs, init: segInit[0] >= 0 ? inits[segInit[0]] : null, inits, segInit, encrypted, live };
 }
 
 // One request. Stops with "timeout" when no bytes arrive for IDLE_MS: a hung connection
@@ -257,7 +265,7 @@ async function runJob({ job, src, referer, title }, signal) {
   const expected = pl.durs.reduce((x, y) => x + y, 0); // length the saved file must have
   // Warnings for a file that saved but may be wrong. The popup shows them in amber.
   const notes = [];
-  await send({ type: 'referer', job, referer, hosts: hostsOf([src, mediaUrl, ...pl.segments, ...(pl.init ? [pl.init.url] : []), ...(apl ? [audioUrl, ...apl.segments, ...(apl.init ? [apl.init.url] : [])] : [])]) });
+  await send({ type: 'referer', job, referer, hosts: hostsOf([src, mediaUrl, ...pl.segments, ...pl.inits.map((x) => x.url), ...(apl ? [audioUrl, ...apl.segments, ...apl.inits.map((x) => x.url)] : [])]) });
 
   const root = await opfsReady;
   const id = crypto.randomUUID();
@@ -282,8 +290,15 @@ async function runJob({ job, src, referer, title }, signal) {
       let done = 0;
       for (const [source, p] of [['main', pl], ['audio', apl]]) {
         if (!p) continue;
-        remuxer.addInit(source, await get(p.init.url, 'buffer', signal, p.init.range || undefined));
+        // Each segment is read with its own map (EXT-X-MAP can change, for example around an ad break).
+        const initBufs = [];
+        for (const x of p.inits) initBufs.push(await get(x.url, 'buffer', signal, x.range || undefined));
+        let current = -1;
         await fetchInOrder(items(p), async (buf, i) => {
+          if (p.segInit[i] !== current) {
+            current = p.segInit[i];
+            remuxer.addInit(source, initBufs[current]);
+          }
           const out = remuxer.pushSegment(source, buf, p.ranges[i] ? p.ranges[i].start : 0);
           if (out.video.length) await files.video.writer.write(out.video);
           if (out.audio.length) await files.audio.writer.write(out.audio);

@@ -82,10 +82,10 @@ function playlistSeconds(text, base) {
         rangeEnd[u] = range.end + 1;
         pending = null;
       }
-      segs.push({ url: u, range, dur });
+      segs.push({ url: u, range, dur, init }); // the init in force for this segment: a playlist can switch maps
     }
   }
-  return { seconds: segs.reduce((a, s) => a + s.dur, 0), first: segs[0] || null, init };
+  return { seconds: segs.reduce((a, s) => a + s.dur, 0), first: segs[0] || null, init: segs[0] ? segs[0].init : init };
 }
 
 // Read each HLS playlist once: quality variants and length.
