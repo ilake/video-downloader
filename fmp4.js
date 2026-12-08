@@ -29,82 +29,103 @@ const path = (b, parent, ...types) => types.reduce((p, t) => p && child(b, p, t)
 // Read a 64-bit or 32-bit unsigned number.
 const read64 = (dv, o) => dv.getUint32(o) * 4294967296 + dv.getUint32(o + 4);
 
-// Facts from an init segment: timescale, sample entry, size, default sample values.
+// Facts from an init segment, one entry per track: timescale, sample entry, size, default sample values.
 function readInit(buf) {
   const b = new Uint8Array(buf);
-  if (b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) throw new Error('i18n:errDashFormat'); // WebM
+  if (b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) throw new Error('i18n:errFormat'); // WebM
   const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
   const moov = boxesIn(b).find((x) => x.type === 'moov');
-  const trak = moov && child(b, moov, 'trak');
-  if (!trak) throw new Error('i18n:errDashFormat');
-  const tkhd = child(b, trak, 'tkhd');
-  const v = b[tkhd.body];
-  const trackId = dv.getUint32(tkhd.body + (v === 1 ? 20 : 12));
-  const sizeAt = tkhd.body + (v === 1 ? 88 : 76); // width, height: 16.16 fixed point
-  const width = dv.getUint32(sizeAt) >>> 16, height = dv.getUint32(sizeAt + 4) >>> 16;
-  const mdhd = path(b, trak, 'mdia', 'mdhd');
-  const timescale = dv.getUint32(mdhd.body + (b[mdhd.body] === 1 ? 20 : 12));
-  const handler = String.fromCharCode(...b.subarray(path(b, trak, 'mdia', 'hdlr').body + 8, path(b, trak, 'mdia', 'hdlr').body + 12));
-  const stsd = path(b, trak, 'mdia', 'minf', 'stbl', 'stsd');
-  const entry = boxesIn(b, stsd.body + 8, stsd.end)[0];
-  if (!entry) throw new Error('i18n:errDashFormat');
-  if (entry.type === 'encv' || entry.type === 'enca') throw new Error('i18n:errEncrypted');
-  // Defaults for samples, from mvex/trex.
-  const defaults = { duration: 0, size: 0, flags: 0 };
+  const traks = moov ? boxesIn(b, moov.body, moov.end).filter((x) => x.type === 'trak') : [];
+  if (!traks.length) throw new Error('i18n:errFormat');
   const mvex = child(b, moov, 'mvex');
-  for (const trex of mvex ? boxesIn(b, mvex.body, mvex.end).filter((x) => x.type === 'trex') : []) {
-    if (dv.getUint32(trex.body + 4) !== trackId) continue;
-    defaults.duration = dv.getUint32(trex.body + 12);
-    defaults.size = dv.getUint32(trex.body + 16);
-    defaults.flags = dv.getUint32(trex.body + 20);
-  }
-  // Edit list: players shift the track back by its first media time (often the B-frame delay).
-  let shift = 0;
-  const elst = path(b, trak, 'edts', 'elst');
-  if (elst) {
-    const ver = b[elst.body];
-    const count = dv.getUint32(elst.body + 4);
-    const size = ver === 1 ? 20 : 12;
-    for (let i = 0, o = elst.body + 8; i < count; i++, o += size) {
-      const mediaTime = ver === 1 ? Number(dv.getBigInt64(o + 8)) : dv.getInt32(o + 4);
-      if (mediaTime >= 0) { shift = mediaTime; break; } // skip empty edits
+  const trexes = mvex ? boxesIn(b, mvex.body, mvex.end).filter((x) => x.type === 'trex') : [];
+  const out = [];
+  for (const trak of traks) {
+    const hdlr = path(b, trak, 'mdia', 'hdlr');
+    const handler = String.fromCharCode(...b.subarray(hdlr.body + 8, hdlr.body + 12));
+    if (handler !== 'vide' && handler !== 'soun') continue; // subtitles, timed metadata
+    const tkhd = child(b, trak, 'tkhd');
+    const v = b[tkhd.body];
+    const trackId = dv.getUint32(tkhd.body + (v === 1 ? 20 : 12));
+    const sizeAt = tkhd.body + (v === 1 ? 88 : 76); // width, height: 16.16 fixed point
+    const width = dv.getUint32(sizeAt) >>> 16, height = dv.getUint32(sizeAt + 4) >>> 16;
+    const mdhd = path(b, trak, 'mdia', 'mdhd');
+    const timescale = dv.getUint32(mdhd.body + (b[mdhd.body] === 1 ? 20 : 12));
+    const stsd = path(b, trak, 'mdia', 'minf', 'stbl', 'stsd');
+    const entry = boxesIn(b, stsd.body + 8, stsd.end)[0];
+    if (!entry) throw new Error('i18n:errFormat');
+    if (entry.type === 'encv' || entry.type === 'enca') throw new Error('i18n:errEncrypted');
+    // Defaults for samples, from mvex/trex.
+    const defaults = { duration: 0, size: 0, flags: 0 };
+    for (const trex of trexes) {
+      if (dv.getUint32(trex.body + 4) !== trackId) continue;
+      defaults.duration = dv.getUint32(trex.body + 12);
+      defaults.size = dv.getUint32(trex.body + 16);
+      defaults.flags = dv.getUint32(trex.body + 20);
     }
+    // Edit list: players shift the track back by its first media time (often the B-frame delay).
+    let shift = 0;
+    const elst = path(b, trak, 'edts', 'elst');
+    if (elst) {
+      const ver = b[elst.body];
+      const count = dv.getUint32(elst.body + 4);
+      const size = ver === 1 ? 20 : 12;
+      for (let i = 0, o = elst.body + 8; i < count; i++, o += size) {
+        const mediaTime = ver === 1 ? Number(dv.getBigInt64(o + 8)) : dv.getInt32(o + 4);
+        if (mediaTime >= 0) { shift = mediaTime; break; } // skip empty edits
+      }
+    }
+    out.push({
+      kind: handler === 'vide' ? 'video' : 'audio',
+      trackId, timescale, width, height, defaults, shift,
+      sampleEntry: b.slice(entry.start, entry.end),
+    });
   }
-  return {
-    kind: handler === 'vide' ? 'video' : 'audio',
-    timescale, width, height, defaults, shift,
-    sampleEntry: b.slice(entry.start, entry.end),
-  };
+  if (!out.length) throw new Error('i18n:errFormat');
+  return out;
 }
 
 function createFmp4Remuxer() {
-  const tracks = {};
+  const tracks = {}; // kind -> track: at most one video and one audio track in the output
+  const routes = {}; // source -> { trackId -> track }
 
-  // kind: 'video' or 'audio'. pto: presentation time offset of the stream, in its timescale.
-  function addTrack(kind, initBuf, pto = 0) {
-    const init = readInit(initBuf);
-    tracks[kind] = { ...init, kind, pto, sizes: [], durations: [], ctts: [], keys: [], firstDts: null, bytes: 0 };
+  // Add the init segment of one source (a stream or file). It may hold a video track, an audio track, or both.
+  // A kind that is already taken by another source is ignored: the first source wins.
+  // pto: presentation time offset of the source, in its timescale (DASH).
+  function addInit(source, initBuf, pto = 0) {
+    const route = (routes[source] = {});
+    for (const info of readInit(initBuf)) {
+      if (tracks[info.kind]) continue;
+      tracks[info.kind] = { ...info, pto, sizes: [], durations: [], ctts: [], keys: [], firstDts: null, bytes: 0 };
+      route[info.trackId] = tracks[info.kind];
+    }
   }
 
-  // One media segment of a track. `rangeStart`: where the segment starts in its file (for absolute data offsets).
-  function pushSegment(kind, buf, rangeStart = 0) {
-    const t = tracks[kind];
+  // One media segment of a source. `rangeStart`: where the segment starts in its file (for absolute data offsets).
+  // Returns the sample bytes per kind: { video, audio }.
+  function pushSegment(source, buf, rangeStart = 0) {
+    const route = routes[source] || {};
     const b = new Uint8Array(buf);
     const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
-    const out = [];
+    const out = { video: [], audio: [] };
     for (const moof of boxesIn(b).filter((x) => x.type === 'moof')) {
+      let prevEnd = moof.start;
       for (const traf of boxesIn(b, moof.body, moof.end).filter((x) => x.type === 'traf')) {
         const tfhd = child(b, traf, 'tfhd');
         const hf = dv.getUint32(tfhd.body) & 0xffffff;
+        const t = route[dv.getUint32(tfhd.body + 4)];
         let o = tfhd.body + 8; // after version/flags and track_ID
-        let base = moof.start;
+        // Data offsets count from: base-data-offset, else the moof (always so with default-base-is-moof),
+        // else the end of the previous track's data in this moof.
+        let base = hf & 0x20000 ? moof.start : prevEnd;
         if (hf & 0x1) { base = read64(dv, o) - rangeStart; o += 8; }
         if (hf & 0x2) o += 4; // sample description index
-        const defDur = hf & 0x8 ? dv.getUint32((o += 4) - 4) : t.defaults.duration;
-        const defSize = hf & 0x10 ? dv.getUint32((o += 4) - 4) : t.defaults.size;
-        const defFlags = hf & 0x20 ? dv.getUint32((o += 4) - 4) : t.defaults.flags;
+        const defaults = t ? t.defaults : { duration: 0, size: 0, flags: 0 };
+        const defDur = hf & 0x8 ? dv.getUint32((o += 4) - 4) : defaults.duration;
+        const defSize = hf & 0x10 ? dv.getUint32((o += 4) - 4) : defaults.size;
+        const defFlags = hf & 0x20 ? dv.getUint32((o += 4) - 4) : defaults.flags;
         const tfdt = child(b, traf, 'tfdt');
-        if (tfdt && t.firstDts === null) t.firstDts = b[tfdt.body] === 1 ? read64(dv, tfdt.body + 4) : dv.getUint32(tfdt.body + 4);
+        if (t && tfdt && t.firstDts === null) t.firstDts = b[tfdt.body] === 1 ? read64(dv, tfdt.body + 4) : dv.getUint32(tfdt.body + 4);
         let dataEnd = base;
         for (const trun of boxesIn(b, traf.body, traf.end).filter((x) => x.type === 'trun')) {
           const version = b[trun.body];
@@ -121,9 +142,11 @@ function createFmp4Remuxer() {
             let flags = f & 0x400 ? dv.getUint32((p += 4) - 4) : defFlags;
             if (i === 0 && firstFlags !== null) flags = firstFlags;
             const cto = f & 0x800 ? (version === 0 ? dv.getUint32((p += 4) - 4) : dv.getInt32((p += 4) - 4)) : 0;
-            if (data + size > b.length) throw new Error('i18n:errDashFormat');
-            out.push(b.subarray(data, data + size));
+            if (data + size > b.length) throw new Error('i18n:errFormat');
+            const bytes = b.subarray(data, data + size);
             data += size;
+            if (!t) continue; // a track we do not keep
+            out[t.kind].push(bytes);
             t.sizes.push(size);
             t.durations.push(dur);
             t.ctts.push(cto);
@@ -132,10 +155,11 @@ function createFmp4Remuxer() {
           }
           dataEnd = data;
         }
+        prevEnd = dataEnd;
       }
     }
-    const size = out.reduce((n, c) => n + c.length, 0);
-    return size ? concatBytes(out, size) : new Uint8Array(0);
+    const join = (list) => concatBytes(list, list.reduce((n, c) => n + c.length, 0));
+    return { video: join(out.video), audio: join(out.audio) };
   }
 
   const MOVIE_SCALE = 1000;
@@ -202,7 +226,7 @@ function createFmp4Remuxer() {
     };
   }
 
-  return { addTrack, pushSegment, finish: buildHead };
+  return { addInit, pushSegment, finish: buildHead };
 }
 
 if (typeof module !== 'undefined') module.exports = { createFmp4Remuxer, boxesIn, readInit };

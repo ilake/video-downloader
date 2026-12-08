@@ -110,7 +110,7 @@ function segmentsOf(levels, base, rep, periodSeconds) {
 function parseMpd(text, mpdUrl) {
   const doc = new DOMParser().parseFromString(text, 'application/xml');
   const mpd = doc.documentElement;
-  if (!mpd || mpd.localName !== 'MPD') throw new Error('i18n:errDashFormat');
+  if (!mpd || mpd.localName !== 'MPD') throw new Error('i18n:errFormat');
   const baseOf = (el, parent) => { const b = kid(el, 'BaseURL'); return b ? new URL(b.textContent.trim(), parent).href : parent; };
   const mpdBase = baseOf(mpd, mpdUrl);
   const total = isoSeconds(mpd.getAttribute('mediaPresentationDuration'));
@@ -121,7 +121,7 @@ function parseMpd(text, mpdUrl) {
     const next = all[i + 1] && all[i + 1].hasAttribute('start') ? isoSeconds(all[i + 1].getAttribute('start')) : total;
     return { el: p, seconds: p.hasAttribute('duration') ? isoSeconds(p.getAttribute('duration')) : Math.max(0, next - start) };
   });
-  if (!periods.length) throw new Error('i18n:errDashFormat');
+  if (!periods.length) throw new Error('i18n:errFormat');
   const period = periods.reduce((a, b) => (b.seconds > a.seconds ? b : a));
   const periodBase = baseOf(period.el, mpdBase);
 
@@ -169,7 +169,7 @@ function sidxSegments(buf, url, indexRange) {
   const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
   let p = 0;
   while (p + 8 <= b.length && String.fromCharCode(b[p + 4], b[p + 5], b[p + 6], b[p + 7]) !== 'sidx') p += dv.getUint32(p) || b.length;
-  if (p + 8 > b.length) throw new Error('i18n:errDashFormat');
+  if (p + 8 > b.length) throw new Error('i18n:errFormat');
   const size = dv.getUint32(p);
   const version = b[p + 8];
   const timescale = dv.getUint32(p + 16);
@@ -183,7 +183,7 @@ function sidxSegments(buf, url, indexRange) {
   const segments = [];
   for (let i = 0; i < count; i++) {
     const ref = dv.getUint32(o);
-    if (ref >>> 31) throw new Error('i18n:errDashFormat'); // nested index: not supported
+    if (ref >>> 31) throw new Error('i18n:errFormat'); // nested index: not supported
     const length = ref & 0x7fffffff;
     segments.push({ url, range: { start, end: start + length - 1 }, seconds: dv.getUint32(o + 4) / timescale });
     start += length;

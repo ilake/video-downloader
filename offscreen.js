@@ -22,7 +22,9 @@ function parse(text, base) {
   let pendingVariant = null;
   let init = null;
   let encrypted = false;
-  let byteRange = false;
+  const ranges = []; // byte range of each segment, or null for the whole file
+  let pendingRange = null;
+  const rangeEnd = {}; // url -> end of its last range: a range without "@offset" continues from there
   const audioGroups = {}; // GROUP-ID -> { uris: renditions with their own playlist (default first), muxed: renditions inside the video }
   const durs = []; // seconds of each segment
   let ended = false;
@@ -47,9 +49,13 @@ function parse(text, base) {
       const a = attrs(line.slice(11));
       if (a.METHOD && a.METHOD !== 'NONE') encrypted = true;
     } else if (line.startsWith('#EXT-X-MAP:')) {
-      init = new URL(attrs(line.slice(11)).URI, base).href;
-    } else if (line.startsWith('#EXT-X-BYTERANGE')) {
-      byteRange = true;
+      const a = attrs(line.slice(11));
+      init = { url: new URL(a.URI, base).href, range: null };
+      const m = /^(\d+)@(\d+)$/.exec(a.BYTERANGE || '');
+      if (m) init.range = { start: Number(m[2]), end: Number(m[2]) + Number(m[1]) - 1 };
+    } else if (line.startsWith('#EXT-X-BYTERANGE:')) {
+      const m = /^(\d+)(?:@(\d+))?$/.exec(line.slice(17).trim());
+      if (m) pendingRange = { length: Number(m[1]), offset: m[2] === undefined ? null : Number(m[2]) };
     } else if (line.startsWith('#EXTINF:')) {
       segDur = parseFloat(line.slice(8)) || 0;
     } else if (!line.startsWith('#')) {
@@ -61,6 +67,14 @@ function parse(text, base) {
         segments.push(url);
         durs.push(segDur);
         segDur = 0;
+        let range = null;
+        if (pendingRange) {
+          const start = pendingRange.offset ?? rangeEnd[url] ?? 0;
+          range = { start, end: start + pendingRange.length - 1 };
+          rangeEnd[url] = range.end + 1;
+          pendingRange = null;
+        }
+        ranges.push(range);
       }
     }
   }
@@ -71,7 +85,7 @@ function parse(text, base) {
   }
   // No end tag: a live stream. The playlist lists only the last few segments.
   const live = !ended && !vod;
-  return { variants, segments, durs, init, encrypted, byteRange, live };
+  return { variants, segments, ranges, durs, init, encrypted, live };
 }
 
 // range: { start, end } for a part of the file (DASH SegmentBase and SegmentList).
@@ -205,7 +219,6 @@ async function runJob({ job, src, referer, title }, signal) {
   }
   const check = (p) => {
     if (p.encrypted) throw new Error('i18n:errEncrypted');
-    if (p.byteRange) throw new Error('i18n:errByteRange');
     if (!p.segments.length) throw new Error('i18n:errNoSegments');
     if (p.live) throw new Error('i18n:errLive');
   };
@@ -215,29 +228,33 @@ async function runJob({ job, src, referer, title }, signal) {
   if (audioUrl) {
     apl = parse(await get(audioUrl, 'text', signal), audioUrl);
     check(apl);
-    if (pl.init || apl.init) throw new Error('i18n:errSeparateAudio'); // fMP4: not supported yet
+    if (Boolean(pl.init) !== Boolean(apl.init)) throw new Error('i18n:errSeparateAudio'); // one TS, one fMP4
     const aAds = dropAds(apl.segments);
     apl.segments = apl.segments.filter((_, i) => aAds.keep[i]);
+    apl.ranges = apl.ranges.filter((_, i) => aAds.keep[i]);
   }
   const ads = dropAds(pl.segments);
   const sum = (a) => a.reduce((x, y) => x + y, 0);
   const allSeconds = sum(pl.durs);
   const adSeconds = sum(pl.durs.filter((_, i) => !ads.keep[i]));
   pl.segments = pl.segments.filter((_, i) => ads.keep[i]);
+  pl.ranges = pl.ranges.filter((_, i) => ads.keep[i]);
+  // What fetchInOrder downloads: a URL, or { url, range } for part of a file (EXT-X-BYTERANGE).
+  const items = (p) => p.segments.map((url, i) => (p.ranges[i] ? { url, range: p.ranges[i] } : url));
   const expected = allSeconds - adSeconds; // length the saved file must have
   const adsSkipped = ads.dropped;
   // Warnings for a file that saved but may be wrong. The popup shows them in amber.
   const notes = [];
   // Real ads are short. A large cut means the "ad" check may have removed part of the show.
   if (adSeconds > 0.1 * allSeconds) notes.push(`i18n:warnAds|${clock(adSeconds)}`);
-  await send({ type: 'referer', job, referer, hosts: hostsOf([src, mediaUrl, ...pl.segments, ...(pl.init ? [pl.init] : []), ...(apl ? [audioUrl, ...apl.segments] : [])]) });
+  await send({ type: 'referer', job, referer, hosts: hostsOf([src, mediaUrl, ...pl.segments, ...(pl.init ? [pl.init.url] : []), ...(apl ? [audioUrl, ...apl.segments, ...(apl.init ? [apl.init.url] : [])] : [])]) });
 
   const root = await opfsReady;
   const id = crypto.randomUUID();
   const files = {
     video: await openFile(root, id + '.video'),
     audio: await openFile(root, id + '.audio'),
-    raw: await openFile(root, id + '.raw'), // fMP4 stream, or TS when the codecs cannot go to MP4
+    raw: await openFile(root, id + '.raw'), // TS when the codecs cannot go to MP4
   };
   const names = Object.values(files).map((f) => f.name);
   const closeAll = () => Promise.all(Object.values(files).map((f) => f.writer.close().catch(() => {})));
@@ -248,13 +265,38 @@ async function runJob({ job, src, referer, title }, signal) {
   };
 
   try {
-    // mode: 'mp4' (TS remuxed into the video + audio files) or 'raw' (bytes copied as they are)
-    let mode = pl.init ? 'raw' : null;
-    const remuxer = pl.init ? null : createTsRemuxer({ separateAudio: Boolean(apl) });
-    if (pl.init) await files.raw.writer.write(await get(pl.init, 'buffer', signal));
     const total = pl.segments.length + (apl ? apl.segments.length : 0);
+    if (pl.init) {
+      // fMP4 segments (EXT-X-MAP): sample data goes to the video and audio files, fmp4.js builds the MP4 header.
+      const remuxer = createFmp4Remuxer();
+      let done = 0;
+      for (const [source, p] of [['main', pl], ['audio', apl]]) {
+        if (!p) continue;
+        remuxer.addInit(source, await get(p.init.url, 'buffer', signal, p.init.range || undefined));
+        await fetchInOrder(items(p), async (buf, i) => {
+          const out = remuxer.pushSegment(source, buf, p.ranges[i] ? p.ranges[i].start : 0);
+          if (out.video.length) await files.video.writer.write(out.video);
+          if (out.audio.length) await files.audio.writer.write(out.audio);
+          progress(job, { state: 'downloading', done: ++done, total, ads: adsSkipped });
+        }, signal);
+        signal.throwIfAborted();
+      }
+      progress(job, { state: 'merging' });
+      const end = remuxer.finish();
+      if (expected && Math.abs(end.seconds - expected) > Math.max(3, 0.02 * expected)) {
+        notes.push(`i18n:warnLength|${clock(end.seconds)}|${clock(expected)}`);
+      }
+      await closeAll();
+      const url = URL.createObjectURL(new Blob([end.head, await files.video.handle.getFile(), await files.audio.handle.getFile()], { type: 'video/mp4' }));
+      jobFiles.set(url, names);
+      await send({ type: 'save', job, url, filename: `${title}.mp4`, note: notes });
+      return;
+    }
 
-    await fetchInOrder(pl.segments, async (buf, i) => {
+    // TS segments: mode 'mp4' (remuxed into the video + audio files) or 'raw' (bytes copied as they are)
+    let mode = null;
+    const remuxer = createTsRemuxer({ separateAudio: Boolean(apl) });
+    await fetchInOrder(items(pl), async (buf, i) => {
       if (mode !== 'raw') {
         const out = remuxer.push(buf);
         if (out) {
@@ -274,7 +316,7 @@ async function runJob({ job, src, referer, title }, signal) {
     signal.throwIfAborted();
     if (apl) {
       const before = pl.segments.length;
-      await fetchInOrder(apl.segments, async (buf, i) => {
+      await fetchInOrder(items(apl), async (buf, i) => {
         const out = remuxer.pushAudio(buf);
         if (!out) throw new Error('i18n:errSeparateAudio'); // audio is not AAC
         await writeAll(files.audio, out.audio);
@@ -298,7 +340,9 @@ async function runJob({ job, src, referer, title }, signal) {
     } else {
       await closeAll();
       parts = [await files.raw.handle.getFile()];
-      if (!pl.init) { ext = 'ts'; type = 'video/mp2t'; notes.push('i18n:noteTs'); }
+      ext = 'ts';
+      type = 'video/mp2t';
+      notes.push('i18n:noteTs');
     }
     // Files from OPFS are read from disk when Chrome saves the Blob.
     const url = URL.createObjectURL(new Blob(parts, { type }));
@@ -349,11 +393,12 @@ async function runDash({ job, src, referer, title, text }, signal) {
     const total = streams.reduce((n, [, s]) => n + s.segments.length, 0);
     let done = 0;
     for (const [kind, s] of streams) {
-      if (!s.init) throw new Error('i18n:errDashFormat');
-      remuxer.addTrack(kind, await get(s.init.url, 'buffer', signal, s.init.range), s.pto);
+      if (!s.init) throw new Error('i18n:errFormat');
+      remuxer.addInit(kind, await get(s.init.url, 'buffer', signal, s.init.range || undefined), s.pto);
       await fetchInOrder(s.segments, async (buf, i) => {
-        const bytes = remuxer.pushSegment(kind, buf, s.segments[i].range ? s.segments[i].range.start : 0);
-        if (bytes.length) await files[kind].writer.write(bytes);
+        const out = remuxer.pushSegment(kind, buf, s.segments[i].range ? s.segments[i].range.start : 0);
+        if (out.video.length) await files.video.writer.write(out.video);
+        if (out.audio.length) await files.audio.writer.write(out.audio);
         progress(job, { state: 'downloading', done: ++done, total });
       }, signal);
       signal.throwIfAborted();

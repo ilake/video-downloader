@@ -68,9 +68,6 @@
   "errEncrypted": {
     "message": "此串流已加密（EXT-X-KEY），不支持。"
   },
-  "errByteRange": {
-    "message": "此串流使用 BYTERANGE 切片，不支持。"
-  },
   "errNoSegments": {
     "message": "播放列表中没有片段。"
   },
@@ -101,7 +98,7 @@
   "btnRemove": {
     "message": "移除"
   },
-  "errDashFormat": {
-    "message": "这个 DASH 视频的格式还不支持。"
+  "errFormat": {
+    "message": "这个视频的格式还不支持。"
   }
 }

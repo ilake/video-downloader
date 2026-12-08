@@ -68,9 +68,6 @@
   "errEncrypted": {
     "message": "This stream is encrypted (EXT-X-KEY). Not supported."
   },
-  "errByteRange": {
-    "message": "This stream uses BYTERANGE segments. Not supported."
-  },
   "errNoSegments": {
     "message": "The playlist has no segments."
   },
@@ -101,7 +98,7 @@
   "btnRemove": {
     "message": "Remove"
   },
-  "errDashFormat": {
-    "message": "This DASH video uses a format that is not supported yet."
+  "errFormat": {
+    "message": "This video uses a format that is not supported yet."
   }
 }

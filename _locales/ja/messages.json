@@ -68,9 +68,6 @@
   "errEncrypted": {
     "message": "このストリームは暗号化されています（EXT-X-KEY）。非対応です。"
   },
-  "errByteRange": {
-    "message": "このストリームは BYTERANGE 分割です。非対応です。"
-  },
   "errNoSegments": {
     "message": "プレイリストにセグメントがありません。"
   },
@@ -101,7 +98,7 @@
   "btnRemove": {
     "message": "削除"
   },
-  "errDashFormat": {
-    "message": "この DASH 動画の形式にはまだ対応していません。"
+  "errFormat": {
+    "message": "この動画の形式にはまだ対応していません。"
   }
 }
