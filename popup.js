@@ -386,6 +386,11 @@ async function main() {
   const thumbPromise = pageThumb(tab); // take the screenshot before the list work starts
   const rows = new Map(); // job key -> detected item row on this tab
   showJobs((k, job) => { if (rows.has(k)) itemState(rows.get(k), job); });
+  // YouTube: not supported (Chrome Web Store rule). The downloads list still shows.
+  if (/(^|\.)(youtube\.com|youtube-nocookie\.com)$/i.test(new URL(tab.url || 'about:blank').hostname)) {
+    showEmpty('youtubeTitle', 'youtubeHint');
+    return;
+  }
   const items = await readDash(await readHls((await chrome.storage.session.get(key))[key] || []));
 
   if (!items.length) {

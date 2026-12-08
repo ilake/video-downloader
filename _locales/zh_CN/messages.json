@@ -103,5 +103,11 @@
   },
   "errNoRange": {
     "message": "这个服务器不支持分段传输，无法下载这个视频。"
+  },
+  "youtubeTitle": {
+    "message": "不支持 YouTube"
+  },
+  "youtubeHint": {
+    "message": "这个扩展程序不会下载 YouTube 视频。"
   }
 }

@@ -103,5 +103,11 @@
   },
   "errNoRange": {
     "message": "This server does not send parts of a file. The video cannot be downloaded."
+  },
+  "youtubeTitle": {
+    "message": "YouTube is not supported"
+  },
+  "youtubeHint": {
+    "message": "This extension does not download YouTube videos."
   }
 }

@@ -103,5 +103,11 @@
   },
   "errNoRange": {
     "message": "このサーバーはファイルの部分送信に対応していないため、ダウンロードできません。"
+  },
+  "youtubeTitle": {
+    "message": "YouTube には対応していません"
+  },
+  "youtubeHint": {
+    "message": "この拡張機能は YouTube の動画をダウンロードしません。"
   }
 }

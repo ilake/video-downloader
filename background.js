@@ -17,6 +17,13 @@ function kindOf(url, type, size) {
   return 'file';
 }
 
+// YouTube is not supported: Chrome Web Store does not allow extensions that download from it.
+// Covers youtube.com, its embeds (youtube-nocookie.com), short links and its video servers.
+const YOUTUBE = /(^|\.)(youtube\.com|youtube-nocookie\.com|youtu\.be|googlevideo\.com)$/i;
+function isYouTube(url) {
+  try { return YOUTUBE.test(new URL(url).hostname); } catch { return false; }
+}
+
 function header(headers, name) {
   const h = headers?.find((x) => x.name.toLowerCase() === name);
   return h ? h.value : '';
@@ -51,6 +58,7 @@ chrome.webRequest.onHeadersReceived.addListener(
   (d) => {
     if (d.tabId < 0) return;
     if (d.initiator && d.initiator.startsWith('chrome-extension://')) return;
+    if (isYouTube(d.url) || (d.initiator && isYouTube(d.initiator))) return;
     const type = header(d.responseHeaders, 'content-type');
     const size = sizeOf(d.responseHeaders);
     const kind = kindOf(d.url, type, size);
@@ -151,6 +159,7 @@ function pump() {
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg.target === 'offscreen') return;
   if (msg.type === 'start') {
+    if (isYouTube(msg.src)) return;
     // From the popup: queue the job, then start it if there is room.
     const params = { job: msg.job, src: msg.src, referer: msg.referer, title: msg.title };
     updateJob(msg.job, {

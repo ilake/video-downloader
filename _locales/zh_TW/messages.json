@@ -103,5 +103,11 @@
   },
   "errNoRange": {
     "message": "這個伺服器不支援分段傳送，沒辦法下載這部影片。"
+  },
+  "youtubeTitle": {
+    "message": "不支援 YouTube"
+  },
+  "youtubeHint": {
+    "message": "這個擴充功能不會下載 YouTube 影片。"
   }
 }

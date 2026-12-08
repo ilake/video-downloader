@@ -7,7 +7,6 @@
     "webRequest",
     "downloads",
     "storage",
-    "tabs",
     "declarativeNetRequestWithHostAccess",
     "scripting",
     "offscreen"
