@@ -7,6 +7,7 @@
 
 const CONCURRENCY = 6;
 const RETRIES = 3;
+const IDLE_MS = 20000; // a request that gets no bytes for this long is stopped and tried again
 
 function attrs(s) {
   const out = {};
@@ -88,17 +89,47 @@ function parse(text, base) {
   return { variants, segments, ranges, durs, init, encrypted, live };
 }
 
+// One request. Stops with "timeout" when no bytes arrive for IDLE_MS: a hung connection
+// would otherwise keep the job at "downloading" forever.
+async function fetchOnce(url, as, signal, range) {
+  const ctl = new AbortController();
+  const stop = () => ctl.abort(signal.reason);
+  signal?.addEventListener('abort', stop);
+  let timer;
+  const arm = () => { clearTimeout(timer); timer = setTimeout(() => ctl.abort(new Error('timeout')), IDLE_MS); };
+  try {
+    arm();
+    const headers = range ? { Range: `bytes=${range.start}-${range.end}` } : {};
+    const r = await fetch(url, { credentials: 'include', signal: ctl.signal, headers });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    if (range && r.status !== 206) throw new Error(`HTTP ${r.status} (no range support)`);
+    const chunks = [];
+    let size = 0;
+    const reader = r.body.getReader();
+    for (;;) {
+      arm();
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      size += value.length;
+    }
+    const bytes = concatBytes(chunks, size);
+    return as === 'text' ? new TextDecoder().decode(bytes) : bytes.buffer;
+  } catch (e) {
+    throw ctl.signal.aborted && !signal?.aborted ? ctl.signal.reason : e;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', stop);
+  }
+}
+
 // range: { start, end } for a part of the file (DASH SegmentBase and SegmentList).
 async function get(url, as, signal, range) {
   let lastErr;
   for (let i = 0; i < RETRIES; i++) {
     signal?.throwIfAborted();
     try {
-      const headers = range ? { Range: `bytes=${range.start}-${range.end}` } : {};
-      const r = await fetch(url, { credentials: 'include', signal, headers });
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      if (range && r.status !== 206) throw new Error(`HTTP ${r.status} (no range support)`);
-      return as === 'text' ? await r.text() : await r.arrayBuffer();
+      return await fetchOnce(url, as, signal, range);
     } catch (e) {
       if (signal?.aborted) throw signal.reason;
       lastErr = e;
