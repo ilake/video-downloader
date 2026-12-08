@@ -162,7 +162,8 @@ function createFmp4Remuxer() {
         const defSize = hf & 0x10 ? dv.getUint32((o += 4) - 4) : defaults.size;
         const defFlags = hf & 0x20 ? dv.getUint32((o += 4) - 4) : defaults.flags;
         const tfdt = child(b, traf, 'tfdt');
-        if (t && tfdt && t.firstDts === null) t.firstDts = b[tfdt.body] === 1 ? read64(dv, tfdt.body + 4) : dv.getUint32(tfdt.body + 4);
+        // Start time of the track: from the first segment only. A first segment without tfdt starts at 0.
+        if (t && t.firstDts === null) t.firstDts = !tfdt ? 0 : b[tfdt.body] === 1 ? read64(dv, tfdt.body + 4) : dv.getUint32(tfdt.body + 4);
         let dataEnd = base;
         for (const trun of boxesIn(b, traf.body, traf.end).filter((x) => x.type === 'trun')) {
           const version = b[trun.body];

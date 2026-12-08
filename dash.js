@@ -130,13 +130,17 @@ function parseMpd(text, mpdUrl) {
     out.periods.push(readPeriod(el, baseOf(el, mpdBase), seconds || (els.length === 1 ? total : 0), out));
   });
   out.periods = out.periods.filter((p) => p.video.length || p.audio.length);
+  // A stream with no BaseURL at all points at the manifest itself: that one must stay visible.
+  out.files = [...new Set(out.files)].filter((f) => f !== new URL(mpdUrl).href);
   out.seconds = out.periods.reduce((n, p) => n + p.seconds, 0) || total;
   const longest = out.periods.reduce((a, p) => (!a || p.seconds > a.seconds ? p : a), null);
   if (longest) { out.video = longest.video; out.audio = longest.audio; }
   return out;
 }
 
-// The video and audio streams of one period. Sets out.encrypted and adds to out.files.
+// The video and audio streams of one period. Adds to out.files.
+// Encrypted (DRM) streams are left out when the period has clear streams of the same kind.
+// out.encrypted is set when a kind has only encrypted streams: then the video cannot be saved.
 function readPeriod(el, periodBase, seconds, out) {
   const period = { seconds, video: [], audio: [] };
   kids(el, 'AdaptationSet').forEach((set, setIndex) => {
@@ -147,10 +151,11 @@ function readPeriod(el, periodBase, seconds, out) {
       const type = set.getAttribute('contentType') || mime.split('/')[0] || (get('width') ? 'video' : get('audioSamplingRate') ? 'audio' : '');
       const kind = type === 'video' ? 'video' : type === 'audio' ? 'audio' : null;
       if (!kind) continue; // subtitles, thumbnail images
-      if (kids(set, 'ContentProtection').length || kids(rep, 'ContentProtection').length) out.encrypted = true;
+      const encrypted = kids(set, 'ContentProtection').length > 0 || kids(rep, 'ContentProtection').length > 0;
       const repBase = baseOf(rep, setBase);
       const seg = segmentsOf([el, set, rep], repBase, rep, seconds);
-      if (kid(rep, 'BaseURL') || kid(set, 'BaseURL')) out.files.push(repBase);
+      // A whole file per stream (SegmentBase, or a BaseURL on the set or stream): the page loads it too.
+      if ((seg && seg.index) || kid(rep, 'BaseURL') || kid(set, 'BaseURL')) out.files.push(repBase);
       if (!seg) continue;
       const role = kids(set, 'Role').map((r) => r.getAttribute('value'));
       period[kind].push({
@@ -163,11 +168,15 @@ function readPeriod(el, periodBase, seconds, out) {
         lang: set.getAttribute('lang') || '',
         main: role.includes('main'),
         set: setIndex,
+        encrypted,
         ...seg,
       });
     }
   });
   for (const k of ['video', 'audio']) {
+    const clear = period[k].filter((r) => !r.encrypted);
+    if (clear.length) period[k] = clear;
+    else if (period[k].length) out.encrypted = true;
     // WebM streams cannot go into MP4 here. Use them only when there is nothing else.
     const mp4 = period[k].filter((r) => !/webm/i.test(r.mime));
     if (mp4.length) period[k] = mp4;
