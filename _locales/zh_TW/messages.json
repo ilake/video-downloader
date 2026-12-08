@@ -3,7 +3,7 @@
     "message": "超簡單影片下載器 – m3u8、DASH 轉 MP4"
   },
   "extDesc": {
-    "message": "播放影片，按下載，就得到一個 MP4。HLS（m3u8）和 DASH（mpd）串流會自動合成一個檔案。"
+    "message": "看得到，就存得下。網頁上的 HLS（m3u8）和 DASH（mpd）串流，會自動合成一個 MP4 檔。"
   },
   "secDownloads": {
     "message": "下載"

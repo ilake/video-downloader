@@ -3,7 +3,7 @@
     "message": "Simplest Video Downloader – m3u8 & DASH to MP4"
   },
   "extDesc": {
-    "message": "Play a video, click Download, get one MP4. Saves HLS (m3u8) and DASH (mpd) streams as a single file."
+    "message": "If you can watch it, you can save it. Saves HLS (m3u8) and DASH (mpd) streams as one MP4 file."
   },
   "secDownloads": {
     "message": "Downloads"

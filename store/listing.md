@@ -18,10 +18,10 @@ English first, then 繁體中文, 日本語 and 简体中文. The dashboard keep
 
 ### Short description (max 132 characters) / 簡短說明（最多 132 字元）
 
-- en: Play a video, click Download, get one MP4. Saves HLS (m3u8) and DASH (mpd) streams as a single file.
-- zh-TW: 播放影片，按下載，就得到一個 MP4。HLS（m3u8）和 DASH（mpd）串流會自動合成一個檔案。
-- ja: 動画を再生してダウンロードを押すだけで MP4 が 1 つ手に入ります。HLS（m3u8）と DASH（mpd）のストリームを 1 つのファイルにまとめます。
-- zh-CN: 播放视频，点下载，就得到一个 MP4。HLS（m3u8）和 DASH（mpd）流会自动合成一个文件。
+- en: If you can watch it, you can save it. Saves HLS (m3u8) and DASH (mpd) streams as one MP4 file.
+- zh-TW: 看得到，就存得下。網頁上的 HLS（m3u8）和 DASH（mpd）串流，會自動合成一個 MP4 檔。
+- ja: 見られるなら、保存できる。HLS（m3u8）と DASH（mpd）のストリームを、1 つの MP4 ファイルにまとめます。
+- zh-CN: 看得到，就存得下。网页上的 HLS（m3u8）和 DASH（mpd）流，会自动合成一个 MP4 文件。
 
 (Same text as `extDesc` in `_locales/*/messages.json`. The dashboard takes it from the manifest.)
 
@@ -31,12 +31,12 @@ Tools / 工具 / ツール / 工具
 
 ### Detailed description — English
 
-Simplest Video Downloader saves the video you are watching as one MP4 file. No extra app, no settings.
+If you can watch it, you can save it. Simplest Video Downloader saves the video you are watching as one file. No extra app, no settings.
 
 How to use:
 1. Play the video on the page.
 2. Click the extension icon.
-3. Click Download. The MP4 goes to your Downloads folder.
+3. Click Download. The video goes to your Downloads folder.
 
 What it does:
 - Finds videos that the page plays: HLS (.m3u8), DASH (.mpd) and plain video files (.mp4 and others).
@@ -61,12 +61,12 @@ Languages: English, 繁體中文, 简体中文, 日本語.
 
 ### 詳細說明 — 繁體中文
 
-超簡單影片下載器把你正在看的影片存成一個 MP4 檔。不用另外裝程式，也不用設定。
+看得到，就存得下。超簡單影片下載器把你正在看的影片存成一個檔案。不用另外裝程式，也不用設定。
 
 使用方式：
 1. 在網頁上播放影片。
 2. 點擴充功能的圖示。
-3. 按「下載」。MP4 會存到你的「下載」資料夾。
+3. 按「下載」。影片會存到你的「下載」資料夾。
 
 功能：
 - 找出網頁播放的影片：HLS（.m3u8）、DASH（.mpd），以及一般影片檔（.mp4 等）。
@@ -91,12 +91,12 @@ Languages: English, 繁體中文, 简体中文, 日本語.
 
 ### 詳細説明 — 日本語
 
-かんたん動画ダウンローダーは、見ている動画を 1 つの MP4 ファイルとして保存します。ほかのアプリも設定も不要です。
+見られるなら、保存できる。かんたん動画ダウンローダーは、見ている動画を 1 つのファイルとして保存します。ほかのアプリも設定も不要です。
 
 使い方：
 1. ページで動画を再生します。
 2. 拡張機能のアイコンをクリックします。
-3. 「ダウンロード」を押します。MP4 が「ダウンロード」フォルダに保存されます。
+3. 「ダウンロード」を押します。動画が「ダウンロード」フォルダに保存されます。
 
 機能：
 - ページが再生する動画を見つけます：HLS（.m3u8）、DASH（.mpd）、通常の動画ファイル（.mp4 など）。
@@ -121,12 +121,12 @@ Languages: English, 繁體中文, 简体中文, 日本語.
 
 ### 详细说明 — 简体中文
 
-超简单视频下载器把你正在看的视频保存成一个 MP4 文件。不用另外安装程序，也不用设置。
+看得到，就存得下。超简单视频下载器把你正在看的视频保存成一个文件。不用另外安装程序，也不用设置。
 
 使用方法：
 1. 在网页上播放视频。
 2. 点击扩展程序的图标。
-3. 点击“下载”。MP4 会保存到你的“下载”文件夹。
+3. 点击“下载”。视频会保存到你的“下载”文件夹。
 
 功能：
 - 找出网页播放的视频：HLS（.m3u8）、DASH（.mpd），以及普通视频文件（.mp4 等）。
