@@ -109,5 +109,17 @@
   },
   "youtubeHint": {
     "message": "This extension does not download YouTube videos."
+  },
+  "reviewAsk": {
+    "message": "Enjoying it? A review helps other people find it."
+  },
+  "reviewGo": {
+    "message": "Write a review"
+  },
+  "reviewIssue": {
+    "message": "Report a problem"
+  },
+  "reviewClose": {
+    "message": "Close"
   }
 }

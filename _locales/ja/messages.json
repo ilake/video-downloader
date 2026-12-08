@@ -109,5 +109,17 @@
   },
   "youtubeHint": {
     "message": "この拡張機能は YouTube の動画をダウンロードしません。"
+  },
+  "reviewAsk": {
+    "message": "気に入ったら、レビューをお願いします。"
+  },
+  "reviewGo": {
+    "message": "レビューを書く"
+  },
+  "reviewIssue": {
+    "message": "問題を報告"
+  },
+  "reviewClose": {
+    "message": "閉じる"
   }
 }

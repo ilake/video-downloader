@@ -199,10 +199,10 @@ Languages: English, 繁體中文, 简体中文, 日本語.
 - zh-CN: 把完成的 MP4 保存到用户的“下载”文件夹、显示进度、在用户要求时取消下载，以及打开存放文件的文件夹。
 
 **storage**
-- en: Keeps the list of videos found in each tab and the download progress in session storage, so the popup can show them. Session storage is cleared when the browser closes.
-- zh-TW: 在工作階段儲存空間中保存每個分頁找到的影片清單和下載進度，讓 popup 可以顯示。瀏覽器關閉時，工作階段儲存空間會清除。
-- ja: ポップアップで表示するため、各タブで見つかった動画の一覧とダウンロードの進行状況をセッションストレージに保存します。セッションストレージはブラウザを閉じると消去されます。
-- zh-CN: 在会话存储空间中保存每个标签页找到的视频列表和下载进度，让弹出窗口可以显示。浏览器关闭时，会话存储空间会清除。
+- en: Keeps the list of videos found in each tab and the download progress in session storage, so the popup can show them. Session storage is cleared when the browser closes. Local storage keeps only two values: how many downloads finished, and whether the user answered the one-time review request.
+- zh-TW: 在工作階段儲存空間中保存每個分頁找到的影片清單和下載進度，讓 popup 可以顯示。瀏覽器關閉時，工作階段儲存空間會清除。本機儲存空間只保存兩個值：完成下載的次數，以及使用者是否回應過一次性的評論邀請。
+- ja: ポップアップで表示するため、各タブで見つかった動画の一覧とダウンロードの進行状況をセッションストレージに保存します。セッションストレージはブラウザを閉じると消去されます。ローカルストレージには、完了したダウンロードの回数と、一度だけのレビューのお願いに応えたかどうかの 2 つの値だけを保存します。
+- zh-CN: 在会话存储空间中保存每个标签页找到的视频列表和下载进度，让弹出窗口可以显示。浏览器关闭时，会话存储空间会清除。本地存储空间只保存两个值：完成下载的次数，以及用户是否回应过一次性的评论邀请。
 
 ### Remote code / 遠端程式碼
 

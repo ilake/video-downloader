@@ -109,5 +109,17 @@
   },
   "youtubeHint": {
     "message": "這個擴充功能不會下載 YouTube 影片。"
+  },
+  "reviewAsk": {
+    "message": "好用嗎？留個評論，讓更多人找到它。"
+  },
+  "reviewGo": {
+    "message": "寫評論"
+  },
+  "reviewIssue": {
+    "message": "回報問題"
+  },
+  "reviewClose": {
+    "message": "關閉"
   }
 }

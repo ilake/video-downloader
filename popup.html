@@ -154,6 +154,13 @@
   .empty .ico { width: 36px; height: 36px; margin: 0 auto 8px; border-radius: 10px; display: grid; place-items: center; background: var(--surface); color: var(--muted); }
   .empty .t { font-weight: 600; }
   .empty .h { margin-top: 2px; color: var(--muted); font-size: 12px; }
+
+  /* One-time review prompt */
+  .review { margin-top: 14px; display: flex; align-items: center; gap: 4px; padding: 8px 6px 8px 12px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--border); font-size: 12px; }
+  .review .rt { flex: 1; min-width: 0; color: var(--muted); }
+  .review .link { border: 0; background: none; padding: 3px 6px; border-radius: 6px; font: inherit; font-weight: 600; color: var(--accent); cursor: pointer; white-space: nowrap; }
+  .review .link:hover { background: var(--surface-2); }
+  .review .icon { width: 24px; height: 24px; }
 </style>
 </head>
 <body>
@@ -171,6 +178,13 @@
     </div>
     <div id="list"></div>
   </section>
+
+  <div id="review" class="review" hidden>
+    <span class="rt" data-i18n="reviewAsk"></span>
+    <button class="link go" data-i18n="reviewGo"></button>
+    <button class="link issue" data-i18n="reviewIssue"></button>
+    <button class="icon close"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
 
   <template id="tpl-item">
     <div class="item">

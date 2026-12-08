@@ -109,5 +109,17 @@
   },
   "youtubeHint": {
     "message": "这个扩展程序不会下载 YouTube 视频。"
+  },
+  "reviewAsk": {
+    "message": "好用吗？留个评论，让更多人找到它。"
+  },
+  "reviewGo": {
+    "message": "写评论"
+  },
+  "reviewIssue": {
+    "message": "反馈问题"
+  },
+  "reviewClose": {
+    "message": "关闭"
   }
 }

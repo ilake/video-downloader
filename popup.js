@@ -380,7 +380,31 @@ async function showJobs(onChange) {
   });
 }
 
+// Ask for a review once, after the 3rd finished download. Both links show, so no answer is steered.
+const REVIEW_URL = 'https://chromewebstore.google.com/detail/okohdedllchfnfjibbkdnmncfldelnho/reviews';
+const ISSUES_URL = 'https://github.com/ilake/video-downloader/issues';
+const REVIEW_AFTER = 3;
+async function showReview() {
+  const box = document.getElementById('review');
+  const check = async () => {
+    const { okCount = 0, reviewAsked = false } = await chrome.storage.local.get(['okCount', 'reviewAsked']);
+    box.hidden = reviewAsked || okCount < REVIEW_AFTER;
+  };
+  const answer = (url) => async () => {
+    box.hidden = true;
+    await chrome.storage.local.set({ reviewAsked: true });
+    if (url) chrome.tabs.create({ url });
+  };
+  box.querySelector('.go').onclick = answer(REVIEW_URL);
+  box.querySelector('.issue').onclick = answer(ISSUES_URL);
+  box.querySelector('.close').onclick = answer('');
+  box.querySelector('.close').title = t('reviewClose');
+  chrome.storage.onChanged.addListener((changes, area) => { if (area === 'local') check(); });
+  await check();
+}
+
 async function main() {
+  showReview();
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   const key = 'tab:' + tab.id;
   const thumbPromise = pageThumb(tab); // take the screenshot before the list work starts

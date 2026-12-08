@@ -240,11 +240,24 @@ chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
   suggest({ filename: name, conflictAction: 'uniquify' });
 });
 
+// Count finished downloads, for the one-time review prompt in the popup. Kept only on this computer.
+async function countSuccess() {
+  const { okCount = 0 } = await chrome.storage.local.get('okCount');
+  await chrome.storage.local.set({ okCount: okCount + 1 });
+}
+
 chrome.downloads.onChanged.addListener(async (d) => {
   if (!d.state || (d.state.current !== 'complete' && d.state.current !== 'interrupted')) return;
   const key = 'dl:' + d.id;
   const info = (await chrome.storage.session.get(key))[key];
-  if (!info) return; // not one of ours
+  if (!info) {
+    // A plain video file that the popup saved directly, without a job.
+    if (d.state.current === 'complete') {
+      const [item] = await chrome.downloads.search({ id: d.id });
+      if (item?.byExtensionId === chrome.runtime.id) await countSuccess();
+    }
+    return; // not one of our jobs
+  }
   await chrome.storage.session.remove(key);
   // Wait until the offscreen document deleted its temp files, before pump() may close it.
   await chrome.runtime.sendMessage({ target: 'offscreen', type: 'revoke', url: info.url }).catch(() => {});
@@ -253,6 +266,7 @@ chrome.downloads.onChanged.addListener(async (d) => {
     const [item] = await chrome.downloads.search({ id: d.id });
     const name = item ? item.filename.split(/[\\/]/).pop() : info.filename;
     await updateJob(info.job, { state: 'done', name, note: info.note, downloadId: d.id });
+    await countSuccess();
   } else {
     await updateJob(info.job, { state: 'error', error: 'i18n:errSaveInterrupted' });
   }
