@@ -144,7 +144,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     const params = { job: msg.job, src: msg.src, referer: msg.referer, title: msg.title };
     updateJob(msg.job, {
       title: msg.title, thumb: msg.thumb || '', state: 'queued', queuedAt: Date.now(), params,
-      done: 0, total: 0, adNote: '', name: '', note: '', error: '',
+      done: 0, total: 0, ads: 0, name: '', note: '', error: '',
     }, true).then(pump);
     return;
   }
@@ -154,7 +154,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   }
   if (msg.type === 'retry') {
     // From the popup: put a failed job back in the queue with the same settings.
-    updateJob(msg.job, { state: 'queued', queuedAt: Date.now(), done: 0, total: 0, adNote: '', error: '' }).then(pump);
+    updateJob(msg.job, { state: 'queued', queuedAt: Date.now(), done: 0, total: 0, ads: 0, error: '' }).then(pump);
     return;
   }
   if (msg.type === 'cancel') {
@@ -234,7 +234,7 @@ chrome.downloads.onChanged.addListener(async (d) => {
     const name = item ? item.filename.split(/[\\/]/).pop() : info.filename;
     await updateJob(info.job, { state: 'done', name, note: info.note });
   } else {
-    await updateJob(info.job, { state: 'error', error: '存檔被中斷或取消。' });
+    await updateJob(info.job, { state: 'error', error: 'i18n:errSaveInterrupted' });
   }
   pump();
 });

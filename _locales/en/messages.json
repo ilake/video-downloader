@@ -1,0 +1,98 @@
+{
+  "extName": {
+    "message": "Video Downloader"
+  },
+  "extDesc": {
+    "message": "Download videos from any page. HLS streams are merged into one MP4 file."
+  },
+  "secDownloads": {
+    "message": "Downloads"
+  },
+  "secDetected": {
+    "message": "On this page"
+  },
+  "clearDone": {
+    "message": "Clear finished"
+  },
+  "clearList": {
+    "message": "Clear"
+  },
+  "stateQueued": {
+    "message": "Queued"
+  },
+  "stateReading": {
+    "message": "Reading playlist…"
+  },
+  "stateDownloading": {
+    "message": "Segment $1 of $2"
+  },
+  "adsSkipped": {
+    "message": "$1 ad segments skipped"
+  },
+  "stateMerging": {
+    "message": "Merging into MP4…"
+  },
+  "stateSaving": {
+    "message": "Saving…"
+  },
+  "stateDone": {
+    "message": "Saved"
+  },
+  "stateFailed": {
+    "message": "Failed: $1"
+  },
+  "btnDownload": {
+    "message": "Download"
+  },
+  "btnDownloading": {
+    "message": "Downloading…"
+  },
+  "btnStarted": {
+    "message": "Started"
+  },
+  "btnRetry": {
+    "message": "Retry"
+  },
+  "btnCancel": {
+    "message": "Cancel"
+  },
+  "editName": {
+    "message": "Edit file name"
+  },
+  "quality": {
+    "message": "Quality"
+  },
+  "listCleared": {
+    "message": "List cleared"
+  },
+  "emptyTitle": {
+    "message": "No videos found yet"
+  },
+  "emptyHint": {
+    "message": "Play the video on the page, then open this again."
+  },
+  "unsupported": {
+    "message": "Not supported"
+  },
+  "noteTs": {
+    "message": "Not H.264 + AAC, saved as .ts"
+  },
+  "errNotM3u8": {
+    "message": "Not an m3u8 playlist."
+  },
+  "errEncrypted": {
+    "message": "This stream is encrypted (EXT-X-KEY). Not supported."
+  },
+  "errByteRange": {
+    "message": "This stream uses BYTERANGE segments. Not supported."
+  },
+  "errNoSegments": {
+    "message": "The playlist has no segments."
+  },
+  "errNoH264": {
+    "message": "No H.264 video found. Cannot merge."
+  },
+  "errSaveInterrupted": {
+    "message": "Saving was interrupted or cancelled."
+  }
+}

@@ -348,7 +348,7 @@ function createTsRemuxer() {
   }
 
   function buildHead() {
-    if (!vSizes.length || !sps || !pps) throw new Error('找不到 H.264 影像資料，無法合併。');
+    if (!vSizes.length || !sps || !pps) throw new Error('i18n:errNoH264');
 
     // Video timing. Bad gaps (stream breaks, ad joins) get the normal frame length.
     const n = vSizes.length;

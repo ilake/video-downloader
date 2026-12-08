@@ -16,7 +16,7 @@ function attrs(s) {
 
 function parse(text, base) {
   const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-  if (lines[0] !== '#EXTM3U') throw new Error('不是 m3u8 播放清單');
+  if (lines[0] !== '#EXTM3U') throw new Error('i18n:errNotM3u8');
   const variants = [];
   const segments = [];
   let pendingVariant = null;
@@ -165,12 +165,12 @@ async function runJob({ job, src, referer, title }, signal) {
     await send({ type: 'referer', job, referer, hosts: hostsOf([src, mediaUrl]) });
     pl = parse(await get(mediaUrl, 'text', signal), mediaUrl);
   }
-  if (pl.encrypted) throw new Error('這個串流有加密（EXT-X-KEY），不支援。');
-  if (pl.byteRange) throw new Error('這個串流用 BYTERANGE 切片，目前不支援。');
-  if (!pl.segments.length) throw new Error('播放清單裡沒有片段。');
+  if (pl.encrypted) throw new Error('i18n:errEncrypted');
+  if (pl.byteRange) throw new Error('i18n:errByteRange');
+  if (!pl.segments.length) throw new Error('i18n:errNoSegments');
   const ads = dropAds(pl.segments);
   pl.segments = ads.segments;
-  const adNote = ads.dropped ? `（已略過 ${ads.dropped} 個廣告片段）` : '';
+  const adsSkipped = ads.dropped; // the popup shows this count
   await send({ type: 'referer', job, referer, hosts: hostsOf([src, mediaUrl, ...pl.segments, ...(pl.init ? [pl.init] : [])]) });
 
   const root = await opfsReady;
@@ -209,7 +209,7 @@ async function runJob({ job, src, referer, title }, signal) {
       } else {
         await files.raw.writer.write(buf);
       }
-      progress(job, { state: 'downloading', done: i + 1, total, adNote });
+      progress(job, { state: 'downloading', done: i + 1, total, ads: adsSkipped });
     }, signal);
     signal.throwIfAborted();
 
@@ -224,7 +224,7 @@ async function runJob({ job, src, referer, title }, signal) {
     } else {
       await closeAll();
       parts = [await files.raw.handle.getFile()];
-      if (!pl.init) { ext = 'ts'; type = 'video/mp2t'; note = '編碼不是 H.264＋AAC，存成 .ts'; }
+      if (!pl.init) { ext = 'ts'; type = 'video/mp2t'; note = 'i18n:noteTs'; }
     }
     // Files from OPFS are read from disk when Chrome saves the Blob.
     const url = URL.createObjectURL(new Blob(parts, { type }));
@@ -249,7 +249,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       .finally(() => { if (running.get(msg.job) === controller) running.delete(msg.job); });
   } else if (msg.type === 'cancel') {
     // Stop downloads; runJob's cleanup deletes the temp files.
-    running.get(msg.job)?.abort(new Error('已取消'));
+    running.get(msg.job)?.abort(new Error('cancelled'));
   } else if (msg.type === 'revoke') {
     // Reply after the temp files are gone, so the worker can close this document safely.
     URL.revokeObjectURL(msg.url);

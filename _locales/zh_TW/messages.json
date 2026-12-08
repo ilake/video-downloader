@@ -1,0 +1,98 @@
+{
+  "extName": {
+    "message": "影片下載器"
+  },
+  "extDesc": {
+    "message": "下載網頁上的影片。HLS 串流會自動合併成一個 MP4 檔。"
+  },
+  "secDownloads": {
+    "message": "下載"
+  },
+  "secDetected": {
+    "message": "這個頁面"
+  },
+  "clearDone": {
+    "message": "清除已完成"
+  },
+  "clearList": {
+    "message": "清除"
+  },
+  "stateQueued": {
+    "message": "排隊中"
+  },
+  "stateReading": {
+    "message": "讀取播放清單…"
+  },
+  "stateDownloading": {
+    "message": "片段 $1 / $2"
+  },
+  "adsSkipped": {
+    "message": "已略過 $1 個廣告片段"
+  },
+  "stateMerging": {
+    "message": "合併成 MP4…"
+  },
+  "stateSaving": {
+    "message": "存檔中…"
+  },
+  "stateDone": {
+    "message": "已存檔"
+  },
+  "stateFailed": {
+    "message": "失敗：$1"
+  },
+  "btnDownload": {
+    "message": "下載"
+  },
+  "btnDownloading": {
+    "message": "下載中…"
+  },
+  "btnStarted": {
+    "message": "已開始"
+  },
+  "btnRetry": {
+    "message": "重試"
+  },
+  "btnCancel": {
+    "message": "取消"
+  },
+  "editName": {
+    "message": "修改檔名"
+  },
+  "quality": {
+    "message": "畫質"
+  },
+  "listCleared": {
+    "message": "已清除"
+  },
+  "emptyTitle": {
+    "message": "還沒偵測到影片"
+  },
+  "emptyHint": {
+    "message": "先在頁面上按播放，再打開這裡。"
+  },
+  "unsupported": {
+    "message": "不支援"
+  },
+  "noteTs": {
+    "message": "編碼不是 H.264＋AAC，存成 .ts"
+  },
+  "errNotM3u8": {
+    "message": "不是 m3u8 播放清單。"
+  },
+  "errEncrypted": {
+    "message": "這個串流有加密（EXT-X-KEY），不支援。"
+  },
+  "errByteRange": {
+    "message": "這個串流用 BYTERANGE 切片，不支援。"
+  },
+  "errNoSegments": {
+    "message": "播放清單裡沒有片段。"
+  },
+  "errNoH264": {
+    "message": "找不到 H.264 影像資料，無法合併。"
+  },
+  "errSaveInterrupted": {
+    "message": "存檔被中斷或取消。"
+  }
+}

@@ -1,5 +1,22 @@
 const listEl = document.getElementById('list');
 
+// ---- i18n: texts come from _locales/<lang>/messages.json ----
+const t = (key, ...args) => chrome.i18n.getMessage(key, args.map(String)) || key;
+// Errors and notes from the worker may be "i18n:<key>"; anything else (HTTP errors) shows as is.
+const tr = (s) => (s && s.startsWith('i18n:') ? t(s.slice(5)) : s || '');
+document.documentElement.lang = chrome.i18n.getUILanguage();
+for (const el of document.querySelectorAll('[data-i18n]')) el.textContent = t(el.dataset.i18n);
+
+const fromTemplate = (id) => document.getElementById(id).content.firstElementChild.cloneNode(true);
+
+function showEmpty(titleKey, hintKey) {
+  const el = fromTemplate('tpl-empty');
+  el.querySelector('.t').textContent = t(titleKey);
+  el.querySelector('.h').textContent = hintKey ? t(hintKey) : '';
+  el.querySelector('.h').hidden = !hintKey;
+  listEl.replaceChildren(el);
+}
+
 function fmtSize(n) {
   if (!n) return '';
   const u = ['B', 'KB', 'MB', 'GB'];
@@ -185,15 +202,16 @@ const BUSY = ['queued', 'downloading', 'merging', 'saving'];
 // Bar width and text for one job record.
 function jobStatus(job) {
   switch (job.state) {
-    case 'queued': return { pct: 0, text: '排隊中' };
-    case 'downloading': return {
-      pct: job.total ? (job.done / job.total) * 95 : 0, // last 5% is merge + save
-      text: job.total ? `下載片段 ${job.done} / ${job.total}${job.adNote || ''}` : '讀取播放清單…',
-    };
-    case 'merging': return { pct: 96, text: '合併成 MP4…' };
-    case 'saving': return { pct: 98, text: '存檔中…' };
-    case 'done': return { pct: 100, text: `完成：${job.name}${job.note ? '（' + job.note + '）' : ''}` };
-    default: return { pct: 100, text: '失敗：' + (job.error || '') };
+    case 'queued': return { pct: 0, text: t('stateQueued') };
+    case 'downloading': {
+      if (!job.total) return { pct: 0, text: t('stateReading') };
+      const ads = job.ads ? ' · ' + t('adsSkipped', job.ads) : '';
+      return { pct: (job.done / job.total) * 95, text: t('stateDownloading', job.done, job.total) + ads }; // last 5%: merge + save
+    }
+    case 'merging': return { pct: 96, text: t('stateMerging') };
+    case 'saving': return { pct: 98, text: t('stateSaving') };
+    case 'done': return { pct: 100, text: [t('stateDone'), job.name, tr(job.note)].filter(Boolean).join(' · ') };
+    default: return { pct: 100, text: t('stateFailed', tr(job.error)) };
   }
 }
 
@@ -203,10 +221,10 @@ function itemState(div, job) {
   const busy = job && BUSY.includes(job.state);
   dl.disabled = busy;
   div.querySelector('.title').disabled = busy;
-  dl.textContent = !busy ? '下載' : job.state === 'queued' ? '排隊中' : '下載中…';
+  dl.querySelector('.label').textContent = !busy ? t('btnDownload') : job.state === 'queued' ? t('stateQueued') : t('btnDownloading');
 }
 
-// "下載" section: every job from every tab, newest first.
+// Downloads section: every job from every tab, newest first.
 const jobsEl = document.getElementById('jobs');
 const jobRows = new Map(); // job key -> row
 const thumbTried = new Set(); // job keys we already tried to make a thumbnail for
@@ -226,15 +244,9 @@ function renderJob(key, job) {
   let row = jobRows.get(key);
   if (!job) { row?.remove(); jobRows.delete(key); return; }
   if (!row) {
-    row = document.createElement('div');
-    row.className = 'job';
-    row.innerHTML = `
-      <div class="thumb small"><img hidden></div>
-      <div class="body">
-        <div class="jtitle"></div>
-        <div class="progress"><div class="bar"><span></span></div><div class="ptext"></div></div>
-      </div>
-      <div class="jbtns"><button class="retry">重試</button><button class="cancel">取消</button></div>`;
+    row = fromTemplate('tpl-job');
+    row.querySelector('.retry').title = t('btnRetry');
+    row.querySelector('.cancel').title = t('btnCancel');
     const job = key.slice(4);
     row.querySelector('.cancel').onclick = () => chrome.runtime.sendMessage({ type: 'cancel', job });
     row.querySelector('.retry').onclick = () => chrome.runtime.sendMessage({ type: 'retry', job });
@@ -257,6 +269,7 @@ function renderJob(key, job) {
   row.querySelector('.cancel').hidden = !BUSY.includes(job.state);
   row.querySelector('.retry').hidden = job.state !== 'error';
   jobsEl.hidden = jobRows.size === 0;
+  jobsEl.querySelector('.count').textContent = jobRows.size;
   jobsEl.querySelector('.clear-done').hidden = ![...jobRows.values()].some((r) => /done|error/.test(r.querySelector('.progress').className));
 }
 
@@ -294,27 +307,29 @@ async function main() {
   document.getElementById('clear').onclick = async () => {
     await chrome.storage.session.remove(key);
     chrome.action.setBadgeText({ tabId: tab.id, text: '' });
-    listEl.innerHTML = '<div class="empty">已清除</div>';
+    showEmpty('listCleared');
+    document.getElementById('detectedCount').hidden = true;
   };
 
   if (!items.length) {
-    listEl.innerHTML = '<div class="empty">還沒偵測到影片。<br>先在頁面上按播放，再打開這裡。</div>';
+    showEmpty('emptyTitle', 'emptyHint');
     return;
   }
+  const countEl = document.getElementById('detectedCount');
+  countEl.textContent = items.length;
+  countEl.hidden = false;
 
   const itemRows = [];
   for (const item of items.slice().reverse()) {
-    const div = document.createElement('div');
-    div.className = 'item';
-    div.innerHTML = `
-      <div class="thumb"><img hidden><span class="dur" hidden></span></div>
-      <div class="body">
-        <div class="name"><input class="title" spellcheck="false"><span class="ext"></span></div>
-        <div class="meta"><span class="tag ${item.kind}">${item.kind.toUpperCase()}</span><span class="info"></span></div>
-        <div class="controls"><select class="quality" hidden></select><button class="dl">下載</button></div>
-      </div>`;
+    const div = fromTemplate('tpl-item');
+    const tag = div.querySelector('.tag');
+    tag.textContent = item.kind === 'file' ? extOf(item).toUpperCase() : item.kind.toUpperCase();
+    tag.classList.add(item.kind);
     div.querySelector('.info').textContent =
-      item.kind === 'file' ? fmtSize(item.size) : item.kind === 'dash' ? '不支援' : '';
+      item.kind === 'file' ? fmtSize(item.size) : item.kind === 'dash' ? t('unsupported') : '';
+    div.querySelector('.name').title = t('editName');
+    div.querySelector('.quality').title = t('quality');
+    div.querySelector('.dl .label').textContent = t('btnDownload');
 
     const durEl = div.querySelector('.dur');
     const setDur = (sec) => { const t = fmtDuration(sec); if (t) { durEl.textContent = t; durEl.hidden = false; } };
@@ -346,7 +361,7 @@ async function main() {
       const base = safeName(title.value);
       if (item.kind === 'file') {
         chrome.downloads.download({ url: item.url, filename: `${base}.${ext}`, conflictAction: 'uniquify' });
-        dl.textContent = '已開始下載';
+        dl.querySelector('.label').textContent = t('btnStarted');
         dl.disabled = true;
         return;
       }
