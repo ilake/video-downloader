@@ -96,6 +96,8 @@ async function readHls(items) {
     try {
       const text = await getText(x.url);
       x.variants = [];
+      // Named like a playlist but not one (an ad description, an error page): not a video.
+      if (!text.trimStart().startsWith('#EXTM3U')) { hidden.add(x.url); return; }
       let inf = null;
       for (const raw of text.split(/\r?\n/)) {
         const l = raw.trim();
@@ -108,14 +110,16 @@ async function readHls(items) {
           const url = new URL(l, x.url).href;
           const bw = Number((inf.match(/[:,]BANDWIDTH=(\d+)/) || [])[1]) || 0;
           const h = (inf.match(/RESOLUTION=\d+x(\d+)/) || [])[1];
-          x.variants.push({ url, bw, label: h ? `${h}p` : `${(bw / 1e6).toFixed(1)} Mbps` });
+          // The job gets the master playlist with the chosen variant after "#vdl-var=": only the master
+          // names the separate audio playlist (EXT-X-MEDIA) that goes with the picture.
+          x.variants.push({ url: `${x.url}#vdl-var=${encodeURIComponent(url)}`, media: url, bw, label: h ? `${h}p` : `${(bw / 1e6).toFixed(1)} Mbps` });
           hidden.add(url);
           inf = null;
         }
       }
       x.variants.sort((a, b) => b.bw - a.bw);
       // Use the lowest quality for the thumbnail: smallest download.
-      const media = x.variants.length ? x.variants[x.variants.length - 1].url : x.url;
+      const media = x.variants.length ? x.variants[x.variants.length - 1].media : x.url;
       const info = playlistSeconds(media === x.url ? text : await getText(media), media);
       x.seconds = info.seconds;
       x.thumbFrom = info.first ? info : null;
@@ -130,7 +134,7 @@ async function readDash(items) {
   const hidden = new Set();
   await Promise.all(items.filter((x) => x.kind === 'dash').map(async (x) => {
     try {
-      x.mpdText = await getText(x.url);
+      x.mpdText ||= await getText(x.url); // a sites.js item has its manifest already
       const mpd = parseMpd(x.mpdText, x.url);
       x.seconds = mpd.seconds;
       mpd.files.forEach((f) => hidden.add(f));
@@ -419,7 +423,16 @@ async function main() {
     showEmpty('youtubeTitle', 'youtubeHint');
     return;
   }
-  const items = await readDash(await readHls((await chrome.storage.session.get(key))[key] || []));
+  const found = (await chrome.storage.session.get(key))[key] || [];
+  // Sites that the network list cannot save on its own (sites.js): ask the page for its video.
+  const site = await siteItem(tab).catch(() => null);
+  if (site) {
+    // Files from the site's video servers are the same video, or other videos on the page, often
+    // without sound or without the Referer they need: hide them.
+    for (let i = found.length - 1; i >= 0; i--) if (found[i].kind === 'file' && site.cdn?.test(new URL(found[i].url).hostname)) found.splice(i, 1);
+    found.push(site);
+  }
+  const items = await readDash(await readHls(found));
 
   if (!items.length) {
     showEmpty('emptyTitle', 'emptyHint');
@@ -439,6 +452,7 @@ async function main() {
     const durEl = div.querySelector('.dur');
     const setDur = (sec) => { const t = fmtDuration(sec); if (t) { durEl.textContent = t; durEl.hidden = false; } };
     if (item.kind === 'hls' || item.kind === 'dash') setDur(item.seconds);
+    else if (item.seconds) setDur(item.seconds);
     else if (item.kind === 'file') fileSeconds(item.url).then(setDur);
 
     const quality = div.querySelector('.quality');
@@ -448,9 +462,11 @@ async function main() {
 
     // The name box shows the final file name: page title + quality. The user can edit it.
     const title = div.querySelector('.title');
-    const ext = item.kind === 'file' ? extOf(item) : 'mp4';
+    const ext = item.kind === 'file' && !item.viaJob ? extOf(item) : 'mp4';
     div.querySelector('.ext').textContent = '.' + ext;
-    const autoName = () => safeName(tab.title) + (variants.length ? ' ' + quality.selectedOptions[0].text : '');
+    // A sites.js item may bring its own title (caption), better than a generic tab title.
+    // "(20+) " at the start of a tab title is an unread count, not part of the name.
+    const autoName = () => safeName((item.pageTitle || (tab.title || '').replace(/^\(\d+\+?\)\s*/, '')).slice(0, 80)) + (variants.length ? ' ' + quality.selectedOptions[0].text : '');
     title.value = autoName();
     let edited = false;
     title.oninput = () => { edited = true; };
@@ -462,18 +478,19 @@ async function main() {
     const dl = div.querySelector('.dl');
     dl.onclick = async () => {
       const base = safeName(title.value);
-      if (item.kind === 'file') {
+      if (item.kind === 'file' && !item.viaJob) {
         chrome.downloads.download({ url: item.url, filename: `${base}.${ext}`, conflictAction: 'uniquify' });
         dl.querySelector('.label').textContent = t('btnStarted');
         dl.disabled = true;
         return;
       }
-      const src = variants.length ? quality.value : item.url;
+      // A sites.js file: the job downloads the chosen MP4 with the page's Referer.
+      const src = variants.length ? quality.value : item.viaJob ? item.fileUrl : item.url;
       itemState(div, { state: 'queued' });
       const img = div.querySelector('.thumb img');
       // The service worker runs the job in a hidden offscreen document. It keeps going after this popup closes.
       const sent = img.hidden ? '' : img.src;
-      chrome.runtime.sendMessage({ type: 'start', job: item.url, src, referer: tab.url, title: base, thumb: sent });
+      chrome.runtime.sendMessage({ type: 'start', job: item.url, src, referer: tab.url, title: base, thumb: sent, text: item.inline ? item.mpdText : undefined, mode: item.viaJob ? 'file' : undefined });
       // The stream frame may still be loading. Send it when ready: it beats the page screenshot.
       item.thumbReady?.then((t) => { if (t && t !== sent) chrome.runtime.sendMessage({ type: 'thumb', job: item.url, thumb: t }); });
     };

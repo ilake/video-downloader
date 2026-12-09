@@ -4,13 +4,19 @@ const FILE_EXT = /\.(mp4|webm|mov|mkv|flv|m4v|m4a|mp3|ogg|ogv|wav)$/i;
 const SEGMENT_EXT = /\.(ts|m4s|aac|m4f|cmfv|cmfa)$/i;
 const MIN_FILE_SIZE = 100 * 1024; // skip tiny files (UI sounds, previews)
 
+// Ad servers: their videos are ads shown before or during the video.
+const AD_HOSTS = /(^|\.)(2mdn\.net|doubleclick\.net|googlesyndication\.com|googleadservices\.com|imasdk\.googleapis\.com|adnxs\.com|springserve\.com|spotxchange\.com|innovid\.com|teads\.tv|serving-sys\.com)$/i;
+
 function kindOf(url, type, size) {
   let path;
-  try { path = new URL(url).pathname; } catch { return null; }
+  try { const u = new URL(url); path = u.pathname; if (AD_HOSTS.test(u.hostname)) return null; } catch { return null; }
   type = (type || '').toLowerCase().split(';')[0].trim();
   if (type.includes('mpegurl') || /\.m3u8$/i.test(path)) return 'hls';
   if (type.includes('dash+xml') || /\.mpd$/i.test(path)) return 'dash';
   if (SEGMENT_EXT.test(path) || type === 'video/mp2t') return null; // stream pieces
+  // A byte range in the address itself: one piece of a file that a player reads part by part
+  // (Facebook and Instagram "bytestart=", Vimeo "range=").
+  if (/[?&](bytestart|byteend|range)=\d+/i.test(url)) return null;
   const looksMedia = type.startsWith('video/') || type.startsWith('audio/') || FILE_EXT.test(path);
   if (!looksMedia) return null;
   if (size && size < MIN_FILE_SIZE) return null;
@@ -161,7 +167,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg.type === 'start') {
     if (isYouTube(msg.src)) return;
     // From the popup: queue the job, then start it if there is room.
-    const params = { job: msg.job, src: msg.src, referer: msg.referer, title: msg.title };
+    const params = { job: msg.job, src: msg.src, referer: msg.referer, title: msg.title, text: msg.text, mode: msg.mode };
     updateJob(msg.job, {
       title: msg.title, thumb: msg.thumb || '', state: 'queued', queuedAt: Date.now(), params,
       done: 0, total: 0, name: '', note: [], error: '',

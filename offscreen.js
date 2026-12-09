@@ -231,17 +231,55 @@ async function removeFiles(names) {
   for (const n of names) await root.removeEntry(n).catch(() => {});
 }
 
-async function runJob({ job, src, referer, title }, signal) {
+// A plain media file found by sites.js: picture and sound are already in one file.
+// Read in parts, several at a time, so that a slow server or a broken connection costs one part only.
+// A server without range support sends the whole file in one response.
+const PART = 4 * 1024 * 1024;
+async function runFile({ job, src, referer, title }, signal) {
+  await send({ type: 'referer', job, referer, hosts: hostsOf([src]) });
+  const head = await fetch(src, { credentials: 'include', headers: { Range: 'bytes=0-0' }, signal });
+  head.body?.cancel().catch(() => {});
+  if (!head.ok) throw new Error(`HTTP ${head.status}`);
+  const total = head.status === 206 ? Number((head.headers.get('content-range') || '').split('/')[1]) || 0 : 0;
+  const parts = total
+    ? Array.from({ length: Math.ceil(total / PART) }, (_, i) => ({ url: src, range: { start: i * PART, end: Math.min(total, (i + 1) * PART) - 1 } }))
+    : [src];
+  const root = await opfsReady;
+  const file = await openFile(root, crypto.randomUUID() + '.file');
+  try {
+    let done = 0;
+    await fetchInOrder(parts, async (buf) => {
+      await file.writer.write(new Uint8Array(buf));
+      progress(job, { state: 'downloading', done: ++done, total: parts.length });
+    }, signal);
+    signal.throwIfAborted();
+    await file.writer.close();
+    const url = URL.createObjectURL(new Blob([await file.handle.getFile()], { type: 'video/mp4' }));
+    jobFiles.set(url, [file.name]);
+    await send({ type: 'save', job, url, filename: `${title}.mp4`, note: [] });
+  } catch (e) {
+    await file.writer.close().catch(() => {});
+    await removeFiles([file.name]);
+    throw e;
+  }
+}
+
+// text: the manifest itself, when it has no file of its own (Bilibili).
+// mode 'file': a plain media file (runFile).
+async function runJob({ job, src, referer, title, text: given, mode }, signal) {
   progress(job, { state: 'downloading', done: 0, total: 0 });
+  if (mode === 'file') return runFile({ job, src, referer, title }, signal);
   // Many CDNs refuse requests without the page's Referer. The service worker sets it.
   await send({ type: 'referer', job, referer, hosts: hostsOf([src]) });
   let mediaUrl = src;
   let audioUrl = null;
-  const text = await get(src, 'text', signal);
+  // src may end in "#vdl-var=<url>": the HLS variant chosen in the popup. src itself is the master playlist.
+  const wantedVariant = decodeURIComponent(src.split('#vdl-var=')[1] || '');
+  const text = given || await get(src, 'text', signal);
   if (/<MPD[\s>]/.test(text.slice(0, 4096))) return runDash({ job, src, referer, title, text }, signal);
   let pl = parse(text, src);
   if (pl.variants.length) {
-    const best = pl.variants.sort((a, b) => b.bw - a.bw)[0]; // best quality
+    const best = pl.variants.find((v) => wantedVariant && v.url === wantedVariant) || pl.variants.sort((a, b) => b.bw - a.bw)[0]; // chosen, else best quality
     mediaUrl = best.url;
     audioUrl = best.audioUrl;
     await send({ type: 'referer', job, referer, hosts: hostsOf([src, mediaUrl, ...(audioUrl ? [audioUrl] : [])]) });
