@@ -100,7 +100,11 @@ async function readHls(items) {
       for (const raw of text.split(/\r?\n/)) {
         const l = raw.trim();
         if (l.startsWith('#EXT-X-STREAM-INF:')) inf = l;
-        else if (l && !l.startsWith('#') && inf) {
+        // Audio and subtitle renditions (EXT-X-MEDIA URI=): the player loads them too. Alone they are not the video.
+        else if (l.startsWith('#EXT-X-MEDIA:')) {
+          const uri = (l.match(/[:,]URI="([^"]+)"/) || [])[1];
+          if (uri) hidden.add(new URL(uri, x.url).href);
+        } else if (l && !l.startsWith('#') && inf) {
           const url = new URL(l, x.url).href;
           const bw = Number((inf.match(/[:,]BANDWIDTH=(\d+)/) || [])[1]) || 0;
           const h = (inf.match(/RESOLUTION=\d+x(\d+)/) || [])[1];
