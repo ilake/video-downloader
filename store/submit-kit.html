@@ -1,0 +1,198 @@
+<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Chrome Web Store 上架資料包</title><style>
+:root { --ink:#0f172a; --mut:#64748b; --line:#e2e8f0; --bg:#f8fafc; --acc:#2563eb; }
+* { box-sizing:border-box; }
+body { margin:0; font:15px/1.6 -apple-system,BlinkMacSystemFont,"PingFang TC","Hiragino Sans",sans-serif; color:var(--ink); background:var(--bg); }
+header { position:sticky; top:0; z-index:5; background:#fff; border-bottom:1px solid var(--line); padding:12px 24px; display:flex; gap:20px; align-items:center; flex-wrap:wrap; }
+header b { font-size:16px; } header nav { display:flex; gap:4px; flex-wrap:wrap; }
+header a { color:var(--mut); text-decoration:none; padding:4px 10px; border-radius:6px; font-size:14px; } header a:hover { background:var(--bg); color:var(--ink); }
+main { max-width:980px; margin:0 auto; padding:24px; }
+section { background:#fff; border:1px solid var(--line); border-radius:12px; padding:20px 24px; margin-bottom:20px; scroll-margin-top:70px; }
+h2 { margin:0 0 12px; font-size:19px; display:flex; align-items:center; gap:10px; }
+h2 span { width:28px; height:28px; border-radius:50%; background:var(--acc); color:#fff; display:grid; place-items:center; font-size:14px; }
+h3 { font-size:15px; margin:22px 0 8px; } p { margin:8px 0; } .hint { color:var(--mut); font-size:13px; }
+.todo { margin:0; padding-left:20px; }
+.field { margin:12px 0; }
+.lab { display:flex; align-items:center; gap:10px; margin-bottom:4px; font-weight:600; font-size:14px; }
+.lab em { font-style:normal; font-weight:400; color:var(--mut); font-size:12px; }
+.lab button { margin-left:auto; border:0; background:var(--acc); color:#fff; border-radius:6px; padding:4px 14px; font-size:13px; cursor:pointer; }
+.lab button.ok { background:#16a34a; }
+input, textarea { width:100%; border:1px solid var(--line); border-radius:8px; padding:8px 10px; font:inherit; font-size:14px; background:var(--bg); color:var(--ink); resize:vertical; }
+.ref .ro { border:1px dashed var(--line); border-radius:8px; padding:8px 10px; color:var(--mut); font-size:14px; }
+details { font-size:13px; color:var(--mut); margin:-6px 0 14px; } summary { cursor:pointer; }
+.tabs { display:flex; gap:6px; margin:20px 0 4px; border-bottom:1px solid var(--line); }
+.tab { border:0; background:none; padding:8px 14px; font:inherit; font-size:14px; color:var(--mut); cursor:pointer; border-bottom:2px solid transparent; margin-bottom:-1px; }
+.tab.on { color:var(--acc); border-color:var(--acc); font-weight:600; } .tab small { font-size:11px; }
+.pane { display:none; } .pane.on { display:block; }
+.grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(280px,1fr)); gap:14px; }
+.once { display:grid; grid-template-columns:1fr 220px; gap:16px; align-items:start; }
+figure { margin:0; border:1px solid var(--line); border-radius:8px; overflow:hidden; background:var(--bg); }
+figure img { display:block; width:100%; } .once figure img { width:64px; margin:12px auto; }
+figcaption { padding:6px 10px; font-size:12px; color:var(--mut); }
+.cp { display:block; margin-top:6px; width:100%; border:1px solid var(--acc); background:#fff; color:var(--acc); border-radius:6px; padding:4px; font-size:12px; cursor:pointer; } .cp.ok { background:#16a34a; border-color:#16a34a; color:#fff; }
+.steps { margin:4px 0 8px; padding-left:20px; font-size:14px; } kbd { font:12px -apple-system,sans-serif; border:1px solid var(--line); border-bottom-width:2px; border-radius:4px; padding:0 5px; background:#fff; } figcaption b { color:var(--ink); } code { font-size:11px; }
+</style></head><body>
+<header><b>上架資料包</b><nav><a href="#s1">1. 帳號</a><a href="#s2">2. ZIP</a><a href="#s3">3. 商店資訊</a><a href="#s4">4. 隱私權</a><a href="#s5">5. 發布</a><a href="#s6">6. 送審</a></nav></header><main>
+<p class="hint">內容來自 <code>store/listing.md</code>。改了 listing.md 之後，執行 <code>python3 store/build-kit.py</code> 重新產生這一頁。</p>
+<section id="s1"><h2><span>1</span>帳號（自己在後台做）</h2>
+<ul class="todo"><li>註冊開發者帳號，付一次 US$5。</li><li>Google 帳號開兩步驟驗證。</li><li>驗證聯絡信箱。</li><li>交易者聲明選「非交易者」（個人免費作品）。</li></ul></section><section id="s2"><h2><span>2</span>Package：上傳 ZIP</h2>
+<p>按「New item」，上傳這個檔：</p><div class="field"><div class="lab"><span>ZIP 路徑</span><em>在檔案選擇視窗按 ⌘⇧G 貼上</em><button data-t="f1">複製</button></div><input id="f1" readonly value="/Users/ilake/rails_app/video-downloader-1.0.2.zip"></div></section><section id="s3"><h2><span>3</span>Store listing：商店資訊</h2>
+<p>先填英文（預設語言）。其他語言在頁面上方的語言選單加入後，再各填一次說明和圖片。</p>
+<div class="once"><div class="field"><div class="lab"><span>Category 類別</span><em>只填一次</em><button data-t="f10">複製</button></div><input id="f10" readonly value="Tools"></div><figure><img src="upload/icon-128.png"><figcaption><b>Store icon 商店圖示（只傳一次）</b> · 128×128<br><code>icon-128.png</code><button class="cp" data-p="/Users/ilake/rails_app/video-downloader/store/upload/icon-128.png">複製檔案路徑</button></figcaption></figure></div>
+<div class="tabs"><button class="tab on" data-l="en">English <small>預設語言</small></button><button class="tab" data-l="zh-TW">繁體中文</button><button class="tab" data-l="ja">日本語</button><button class="tab" data-l="zh-CN">简体中文</button></div><div class="pane on" data-l="en">
+<div class="field ref"><div class="lab"><span>名稱</span><em>不用填，後台從 ZIP 自動讀取</em></div><div class="ro">Simplest Video Downloader – m3u8 &amp; DASH to MP4</div></div><div class="field ref"><div class="lab"><span>簡短說明</span><em>不用填，後台從 ZIP 自動讀取</em></div><div class="ro">If you can watch it, you can save it. Saves HLS (m3u8) and DASH (mpd) streams as one MP4 file.</div></div>
+<div class="field"><div class="lab"><span>Description 說明</span><em>1286 字元</em><button data-t="f2">複製</button></div><textarea id="f2" readonly rows="18">If you can watch it, you can save it. Simplest Video Downloader saves the video you are watching as one file. No extra app, no settings.
+
+How to use:
+1. Play the video on the page.
+2. Click the extension icon.
+3. Click Download. The video goes to your Downloads folder.
+
+What it does:
+- Finds videos that the page plays: HLS (.m3u8), DASH (.mpd) and plain video files (.mp4 and others).
+- Joins all the stream parts into one MP4 file in your browser. No re-encoding, so the quality stays the same.
+- Merges video and sound that the site sends as separate streams.
+- Lets you pick the quality and edit the file name.
+- Downloads several videos at the same time, with progress in the popup.
+- Shows a clear message when a video cannot be saved (live streams, encrypted streams), and a Retry button for network errors.
+- Shows a warning when the saved file looks shorter than expected.
+
+Privacy:
+- Everything happens on your computer. No data is collected or sent anywhere.
+- No account, no analytics, no ads.
+
+Limits:
+- Does not download from YouTube.
+- Does not download DRM-protected or encrypted videos (for example Netflix, Disney+, and other paid services).
+- Does not record live streams.
+- Only download videos that you have the right to save.
+
+Languages: English, 繁體中文, 简体中文, 日本語.</textarea></div>
+<h3>Graphic assets 圖片</h3>
+<div class="field"><div class="lab"><span>上傳資料夾</span><em>這個語言的 5 張圖都在這裡</em><button data-t="f3">複製</button></div><input id="f3" readonly value="/Users/ilake/rails_app/video-downloader/store/upload/en"></div>
+<ol class="steps"><li>在後台按上傳，打開檔案選擇視窗。</li><li>按 <kbd>⌘</kbd><kbd>⇧</kbd><kbd>G</kbd>，貼上資料夾路徑，按 <kbd>Enter</kbd>。</li><li>截圖可以按住 <kbd>⌘</kbd> 一次選 3 張。宣傳圖各有自己的上傳框，各選一張。</li></ol>
+<p class="hint">也可以按每張圖下的「複製檔案路徑」，在檔案選擇視窗按 ⌘⇧G 貼上，直接選到那張圖。</p>
+<div class="grid"><figure><img src="upload/en/screenshot-1.png"><figcaption><b>截圖 1</b> · 1280×800<br><code>screenshot-1.png</code><button class="cp" data-p="/Users/ilake/rails_app/video-downloader/store/upload/en/screenshot-1.png">複製檔案路徑</button></figcaption></figure><figure><img src="upload/en/screenshot-2.png"><figcaption><b>截圖 2</b> · 1280×800<br><code>screenshot-2.png</code><button class="cp" data-p="/Users/ilake/rails_app/video-downloader/store/upload/en/screenshot-2.png">複製檔案路徑</button></figcaption></figure><figure><img src="upload/en/screenshot-3.png"><figcaption><b>截圖 3</b> · 1280×800<br><code>screenshot-3.png</code><button class="cp" data-p="/Users/ilake/rails_app/video-downloader/store/upload/en/screenshot-3.png">複製檔案路徑</button></figcaption></figure><figure><img src="upload/en/promo-small-440x280.png"><figcaption><b>小型宣傳圖</b> · 440×280<br><code>promo-small-440x280.png</code><button class="cp" data-p="/Users/ilake/rails_app/video-downloader/store/upload/en/promo-small-440x280.png">複製檔案路徑</button></figcaption></figure><figure><img src="upload/en/promo-marquee-1400x560.png"><figcaption><b>大型宣傳圖</b> · 1400×560<br><code>promo-marquee-1400x560.png</code><button class="cp" data-p="/Users/ilake/rails_app/video-downloader/store/upload/en/promo-marquee-1400x560.png">複製檔案路徑</button></figcaption></figure></div></div><div class="pane" data-l="zh-TW">
+<div class="field ref"><div class="lab"><span>名稱</span><em>不用填，後台從 ZIP 自動讀取</em></div><div class="ro">超簡單影片下載器 – m3u8、DASH 轉 MP4</div></div><div class="field ref"><div class="lab"><span>簡短說明</span><em>不用填，後台從 ZIP 自動讀取</em></div><div class="ro">看得到，就存得下。網頁上的 HLS（m3u8）和 DASH（mpd）串流，會自動合成一個 MP4 檔。</div></div>
+<div class="field"><div class="lab"><span>Description 說明</span><em>500 字元</em><button data-t="f4">複製</button></div><textarea id="f4" readonly rows="18">看得到，就存得下。超簡單影片下載器把你正在看的影片存成一個檔案。不用另外裝程式，也不用設定。
+
+使用方式：
+1. 在網頁上播放影片。
+2. 點擴充功能的圖示。
+3. 按「下載」。影片會存到你的「下載」資料夾。
+
+功能：
+- 找出網頁播放的影片：HLS（.m3u8）、DASH（.mpd），以及一般影片檔（.mp4 等）。
+- 在瀏覽器裡把串流的所有片段合成一個 MP4 檔。不重新編碼，畫質不變。
+- 網站把畫面和聲音分開傳送時，會自動合在一起。
+- 可以選畫質、修改檔名。
+- 可以同時下載多部影片，popup 裡會顯示進度。
+- 無法下載的影片（直播、加密串流）會清楚說明原因。網路錯誤時有「重試」按鈕。
+- 存好的檔案比預期短時，會顯示提醒。
+
+隱私：
+- 所有動作都在你的電腦上完成。不收集、不傳送任何資料。
+- 不用帳號，沒有分析、沒有廣告。
+
+限制：
+- 不下載 YouTube 影片。
+- 不下載有 DRM 或加密保護的影片（例如 Netflix、Disney+ 等付費服務）。
+- 不錄製直播。
+- 請只下載你有權儲存的影片。
+
+支援語言：English、繁體中文、简体中文、日本語。</textarea></div>
+<h3>Graphic assets 圖片</h3>
+<div class="field"><div class="lab"><span>上傳資料夾</span><em>這個語言的 5 張圖都在這裡</em><button data-t="f5">複製</button></div><input id="f5" readonly value="/Users/ilake/rails_app/video-downloader/store/upload/zh_TW"></div>
+<ol class="steps"><li>在後台按上傳，打開檔案選擇視窗。</li><li>按 <kbd>⌘</kbd><kbd>⇧</kbd><kbd>G</kbd>，貼上資料夾路徑，按 <kbd>Enter</kbd>。</li><li>截圖可以按住 <kbd>⌘</kbd> 一次選 3 張。宣傳圖各有自己的上傳框，各選一張。</li></ol>
+<p class="hint">也可以按每張圖下的「複製檔案路徑」，在檔案選擇視窗按 ⌘⇧G 貼上，直接選到那張圖。</p>
+<div class="grid"><figure><img src="upload/zh_TW/screenshot-1.png"><figcaption><b>截圖 1</b> · 1280×800<br><code>screenshot-1.png</code><button class="cp" data-p="/Users/ilake/rails_app/video-downloader/store/upload/zh_TW/screenshot-1.png">複製檔案路徑</button></figcaption></figure><figure><img src="upload/zh_TW/screenshot-2.png"><figcaption><b>截圖 2</b> · 1280×800<br><code>screenshot-2.png</code><button class="cp" data-p="/Users/ilake/rails_app/video-downloader/store/upload/zh_TW/screenshot-2.png">複製檔案路徑</button></figcaption></figure><figure><img src="upload/zh_TW/screenshot-3.png"><figcaption><b>截圖 3</b> · 1280×800<br><code>screenshot-3.png</code><button class="cp" data-p="/Users/ilake/rails_app/video-downloader/store/upload/zh_TW/screenshot-3.png">複製檔案路徑</button></figcaption></figure><figure><img src="upload/zh_TW/promo-small-440x280.png"><figcaption><b>小型宣傳圖</b> · 440×280<br><code>promo-small-440x280.png</code><button class="cp" data-p="/Users/ilake/rails_app/video-downloader/store/upload/zh_TW/promo-small-440x280.png">複製檔案路徑</button></figcaption></figure><figure><img src="upload/zh_TW/promo-marquee-1400x560.png"><figcaption><b>大型宣傳圖</b> · 1400×560<br><code>promo-marquee-1400x560.png</code><button class="cp" data-p="/Users/ilake/rails_app/video-downloader/store/upload/zh_TW/promo-marquee-1400x560.png">複製檔案路徑</button></figcaption></figure></div></div><div class="pane" data-l="ja">
+<div class="field ref"><div class="lab"><span>名稱</span><em>不用填，後台從 ZIP 自動讀取</em></div><div class="ro">かんたん動画ダウンローダー – m3u8・DASH を MP4 に</div></div><div class="field ref"><div class="lab"><span>簡短說明</span><em>不用填，後台從 ZIP 自動讀取</em></div><div class="ro">見られるなら、保存できる。HLS（m3u8）と DASH（mpd）のストリームを、1 つの MP4 ファイルにまとめます。</div></div>
+<div class="field"><div class="lab"><span>Description 說明</span><em>729 字元</em><button data-t="f6">複製</button></div><textarea id="f6" readonly rows="18">見られるなら、保存できる。かんたん動画ダウンローダーは、見ている動画を 1 つのファイルとして保存します。ほかのアプリも設定も不要です。
+
+使い方：
+1. ページで動画を再生します。
+2. 拡張機能のアイコンをクリックします。
+3. 「ダウンロード」を押します。動画が「ダウンロード」フォルダに保存されます。
+
+機能：
+- ページが再生する動画を見つけます：HLS（.m3u8）、DASH（.mpd）、通常の動画ファイル（.mp4 など）。
+- ストリームのすべての断片を、ブラウザ内で 1 つの MP4 ファイルにまとめます。再エンコードしないので、画質は変わりません。
+- サイトが映像と音声を別々に送る場合も、1 つにまとめます。
+- 画質を選んだり、ファイル名を変えたりできます。
+- 複数の動画を同時にダウンロードでき、ポップアップで進行状況を確認できます。
+- 保存できない動画（ライブ配信、暗号化されたストリーム）は理由をはっきり表示します。ネットワークエラーのときは「再試行」ボタンが出ます。
+- 保存したファイルが予想より短いときは、注意を表示します。
+
+プライバシー：
+- すべての処理はお客様のパソコン上で行われます。データを収集したり送信したりしません。
+- アカウント不要。アクセス解析も広告もありません。
+
+制限：
+- YouTube からはダウンロードしません。
+- DRM や暗号化で保護された動画（Netflix、Disney+ などの有料サービス）はダウンロードしません。
+- ライブ配信は録画しません。
+- 保存する権利がある動画だけをダウンロードしてください。
+
+対応言語：English、繁體中文、简体中文、日本語。</textarea></div>
+<h3>Graphic assets 圖片</h3>
+<div class="field"><div class="lab"><span>上傳資料夾</span><em>這個語言的 5 張圖都在這裡</em><button data-t="f7">複製</button></div><input id="f7" readonly value="/Users/ilake/rails_app/video-downloader/store/upload/ja"></div>
+<ol class="steps"><li>在後台按上傳，打開檔案選擇視窗。</li><li>按 <kbd>⌘</kbd><kbd>⇧</kbd><kbd>G</kbd>，貼上資料夾路徑，按 <kbd>Enter</kbd>。</li><li>截圖可以按住 <kbd>⌘</kbd> 一次選 3 張。宣傳圖各有自己的上傳框，各選一張。</li></ol>
+<p class="hint">也可以按每張圖下的「複製檔案路徑」，在檔案選擇視窗按 ⌘⇧G 貼上，直接選到那張圖。</p>
+<div class="grid"><figure><img src="upload/ja/screenshot-1.png"><figcaption><b>截圖 1</b> · 1280×800<br><code>screenshot-1.png</code><button class="cp" data-p="/Users/ilake/rails_app/video-downloader/store/upload/ja/screenshot-1.png">複製檔案路徑</button></figcaption></figure><figure><img src="upload/ja/screenshot-2.png"><figcaption><b>截圖 2</b> · 1280×800<br><code>screenshot-2.png</code><button class="cp" data-p="/Users/ilake/rails_app/video-downloader/store/upload/ja/screenshot-2.png">複製檔案路徑</button></figcaption></figure><figure><img src="upload/ja/screenshot-3.png"><figcaption><b>截圖 3</b> · 1280×800<br><code>screenshot-3.png</code><button class="cp" data-p="/Users/ilake/rails_app/video-downloader/store/upload/ja/screenshot-3.png">複製檔案路徑</button></figcaption></figure><figure><img src="upload/ja/promo-small-440x280.png"><figcaption><b>小型宣傳圖</b> · 440×280<br><code>promo-small-440x280.png</code><button class="cp" data-p="/Users/ilake/rails_app/video-downloader/store/upload/ja/promo-small-440x280.png">複製檔案路徑</button></figcaption></figure><figure><img src="upload/ja/promo-marquee-1400x560.png"><figcaption><b>大型宣傳圖</b> · 1400×560<br><code>promo-marquee-1400x560.png</code><button class="cp" data-p="/Users/ilake/rails_app/video-downloader/store/upload/ja/promo-marquee-1400x560.png">複製檔案路徑</button></figcaption></figure></div></div><div class="pane" data-l="zh-CN">
+<div class="field ref"><div class="lab"><span>名稱</span><em>不用填，後台從 ZIP 自動讀取</em></div><div class="ro">超简单视频下载器 – m3u8、DASH 转 MP4</div></div><div class="field ref"><div class="lab"><span>簡短說明</span><em>不用填，後台從 ZIP 自動讀取</em></div><div class="ro">看得到，就存得下。网页上的 HLS（m3u8）和 DASH（mpd）流，会自动合成一个 MP4 文件。</div></div>
+<div class="field"><div class="lab"><span>Description 說明</span><em>507 字元</em><button data-t="f8">複製</button></div><textarea id="f8" readonly rows="18">看得到，就存得下。超简单视频下载器把你正在看的视频保存成一个文件。不用另外安装程序，也不用设置。
+
+使用方法：
+1. 在网页上播放视频。
+2. 点击扩展程序的图标。
+3. 点击“下载”。视频会保存到你的“下载”文件夹。
+
+功能：
+- 找出网页播放的视频：HLS（.m3u8）、DASH（.mpd），以及普通视频文件（.mp4 等）。
+- 在浏览器里把流的所有片段合成一个 MP4 文件。不重新编码，画质不变。
+- 网站把画面和声音分开传送时，会自动合在一起。
+- 可以选择画质、修改文件名。
+- 可以同时下载多个视频，弹出窗口里会显示进度。
+- 无法下载的视频（直播、加密流）会清楚说明原因。网络错误时有“重试”按钮。
+- 保存好的文件比预期短时，会显示提醒。
+
+隐私：
+- 所有操作都在你的电脑上完成。不收集、不发送任何数据。
+- 不需要账号，没有分析、没有广告。
+
+限制：
+- 不下载 YouTube 视频。
+- 不下载有 DRM 或加密保护的视频（例如 Netflix、Disney+ 等付费服务）。
+- 不录制直播。
+- 请只下载你有权保存的视频。
+
+支持语言：English、繁體中文、简体中文、日本語。</textarea></div>
+<h3>Graphic assets 圖片</h3>
+<div class="field"><div class="lab"><span>上傳資料夾</span><em>這個語言的 5 張圖都在這裡</em><button data-t="f9">複製</button></div><input id="f9" readonly value="/Users/ilake/rails_app/video-downloader/store/upload/zh_CN"></div>
+<ol class="steps"><li>在後台按上傳，打開檔案選擇視窗。</li><li>按 <kbd>⌘</kbd><kbd>⇧</kbd><kbd>G</kbd>，貼上資料夾路徑，按 <kbd>Enter</kbd>。</li><li>截圖可以按住 <kbd>⌘</kbd> 一次選 3 張。宣傳圖各有自己的上傳框，各選一張。</li></ol>
+<p class="hint">也可以按每張圖下的「複製檔案路徑」，在檔案選擇視窗按 ⌘⇧G 貼上，直接選到那張圖。</p>
+<div class="grid"><figure><img src="upload/zh_CN/screenshot-1.png"><figcaption><b>截圖 1</b> · 1280×800<br><code>screenshot-1.png</code><button class="cp" data-p="/Users/ilake/rails_app/video-downloader/store/upload/zh_CN/screenshot-1.png">複製檔案路徑</button></figcaption></figure><figure><img src="upload/zh_CN/screenshot-2.png"><figcaption><b>截圖 2</b> · 1280×800<br><code>screenshot-2.png</code><button class="cp" data-p="/Users/ilake/rails_app/video-downloader/store/upload/zh_CN/screenshot-2.png">複製檔案路徑</button></figcaption></figure><figure><img src="upload/zh_CN/screenshot-3.png"><figcaption><b>截圖 3</b> · 1280×800<br><code>screenshot-3.png</code><button class="cp" data-p="/Users/ilake/rails_app/video-downloader/store/upload/zh_CN/screenshot-3.png">複製檔案路徑</button></figcaption></figure><figure><img src="upload/zh_CN/promo-small-440x280.png"><figcaption><b>小型宣傳圖</b> · 440×280<br><code>promo-small-440x280.png</code><button class="cp" data-p="/Users/ilake/rails_app/video-downloader/store/upload/zh_CN/promo-small-440x280.png">複製檔案路徑</button></figcaption></figure><figure><img src="upload/zh_CN/promo-marquee-1400x560.png"><figcaption><b>大型宣傳圖</b> · 1400×560<br><code>promo-marquee-1400x560.png</code><button class="cp" data-p="/Users/ilake/rails_app/video-downloader/store/upload/zh_CN/promo-marquee-1400x560.png">複製檔案路徑</button></figcaption></figure></div></div>
+<h3>Additional fields 其他欄位（只填一次）</h3>
+<div class="field"><div class="lab"><span>Support URL 支援網址</span><button data-t="f11">複製</button></div><input id="f11" readonly value="https://github.com/ilake/video-downloader/issues"></div>
+<p class="hint">Homepage URL 可以留空，或也填上面這個網址。宣傳影片是選填，可以不填。</p></section><section id="s4"><h2><span>4</span>Privacy practices：隱私權做法</h2>
+<p>這一頁只有一份，全部填英文。</p>
+<div class="field"><div class="lab"><span>Single purpose 單一用途</span><button data-t="f19">複製</button></div><input id="f19" readonly value="Save videos that the current web page plays as MP4 files on the user&#x27;s computer."></div><details><summary>中文說明</summary>把目前網頁播放的影片存成 MP4 檔，放在使用者的電腦上。</details>
+<h3>Permission justification 權限用途</h3><div class="field"><div class="lab"><span>webRequest</span><em>貼英文</em><button data-t="f12">複製</button></div><textarea id="f12" readonly rows="3">Reads the URL and response headers (content type, size) of requests in the user&#x27;s tabs, to find the video streams and files that a page plays. It does not block or change requests, and it does not read page content.</textarea></div><details><summary>中文說明</summary>讀取使用者分頁中請求的網址和回應標頭（內容類型、大小），以找出網頁播放的影片串流和檔案。不封鎖、不修改請求，也不讀取網頁內容。</details><div class="field"><div class="lab"><span>Host permissions (&lt;all_urls&gt;)</span><em>貼英文</em><button data-t="f13">複製</button></div><textarea id="f13" readonly rows="3">Videos can be on any website, and their streams often come from a separate CDN domain. The extension needs host access to detect video requests on any site, and to download the stream parts with the site&#x27;s cookies when the user clicks Download.</textarea></div><details><summary>中文說明</summary>影片可能在任何網站上，串流也常放在另一個 CDN 網域。擴充功能需要主機存取權，才能在任何網站偵測影片請求，並在使用者按下「下載」時，帶著該網站的 Cookie 下載串流片段。</details><div class="field"><div class="lab"><span>declarativeNetRequestWithHostAccess</span><em>貼英文</em><button data-t="f14">複製</button></div><textarea id="f14" readonly rows="3">Many video servers refuse requests without the Referer of the page that plays the video. During a download, the extension adds a session rule that sets this Referer, only for the stream&#x27;s hosts, and removes the rule when the download ends.</textarea></div><details><summary>中文說明</summary>很多影片伺服器會拒絕沒有帶播放頁面 Referer 的請求。下載期間，擴充功能會加一條工作階段規則來設定這個 Referer，只套用在串流的主機上。下載結束後就移除規則。</details><div class="field"><div class="lab"><span>scripting</span><em>貼英文</em><button data-t="f15">複製</button></div><textarea id="f15" readonly rows="3">When the user opens the popup, the extension runs a short script in the current tab to find the position of the video element. It uses the position to cut the preview picture. The script does not read or change page content.</textarea></div><details><summary>中文說明</summary>使用者打開 popup 時，擴充功能會在目前分頁執行一段簡短的腳本，找出影片元素的位置，用來裁切預覽圖。這段腳本不讀取也不修改網頁內容。</details><div class="field"><div class="lab"><span>offscreen</span><em>貼英文</em><button data-t="f16">複製</button></div><textarea id="f16" readonly rows="2">Downloading and joining hundreds of stream parts into one MP4 takes minutes. An offscreen document does this work, so the download continues after the popup closes.</textarea></div><details><summary>中文說明</summary>下載數百個串流片段並合成一個 MP4 需要好幾分鐘。這項工作在 offscreen 文件中執行，所以 popup 關閉後下載仍會繼續。</details><div class="field"><div class="lab"><span>downloads</span><em>貼英文</em><button data-t="f17">複製</button></div><textarea id="f17" readonly rows="2">Saves the finished MP4 to the user&#x27;s Downloads folder, shows progress, cancels a download when the user asks, and opens the folder with the saved file.</textarea></div><details><summary>中文說明</summary>把完成的 MP4 存到使用者的「下載」資料夾、顯示進度、在使用者要求時取消下載，以及打開存放檔案的資料夾。</details><div class="field"><div class="lab"><span>storage</span><em>貼英文</em><button data-t="f18">複製</button></div><textarea id="f18" readonly rows="4">Keeps the list of videos found in each tab and the download progress in session storage, so the popup can show them. Session storage is cleared when the browser closes. Local storage keeps only two values: how many downloads finished, and whether the user answered the one-time review request.</textarea></div><details><summary>中文說明</summary>在工作階段儲存空間中保存每個分頁找到的影片清單和下載進度，讓 popup 可以顯示。瀏覽器關閉時，工作階段儲存空間會清除。本機儲存空間只保存兩個值：完成下載的次數，以及使用者是否回應過一次性的評論邀請。</details>
+<h3>Remote code 遠端程式碼</h3><p>選 <b>No, I am not using remote code</b>。</p>
+<h3>Data usage 資料使用</h3>
+<ul class="todo"><li>☑ Web history（網頁瀏覽記錄）</li><li>☑ Website content（網站內容）</li><li>☐ 其他類型都不勾</li><li>下方三項聲明都勾。</li></ul>
+<div class="field"><div class="lab"><span>Privacy policy URL 隱私權政策網址</span><button data-t="f20">複製</button></div><input id="f20" readonly value="https://ilake.github.io/video-downloader/privacy-policy.html"></div></section><section id="s5"><h2><span>5</span>Distribution：發布設定</h2>
+<ul class="todo"><li>Payments：Free。</li><li>Visibility：Public。</li><li>Regions：All regions。</li></ul></section>
+<section id="s6"><h2><span>6</span>送審</h2><ul class="todo"><li>按「Submit for review」。</li><li>可以勾「審核通過後不要自動發布」，通過後再自己按發布。</li></ul></section></main>
+<script>
+async function put(text) {
+  try { await navigator.clipboard.writeText(text); }
+  catch { const t = document.createElement('textarea'); t.value = text; document.body.append(t); t.select(); document.execCommand('copy'); t.remove(); }
+}
+function done(b) { const old = b.textContent; b.textContent = '已複製'; b.classList.add('ok'); setTimeout(() => { b.textContent = old; b.classList.remove('ok'); }, 1500); }
+document.querySelectorAll('.lab button').forEach(b => b.onclick = async () => { await put(document.getElementById(b.dataset.t).value); done(b); });
+document.querySelectorAll('.cp').forEach(b => b.onclick = async () => { await put(b.dataset.p); done(b); });
+document.querySelectorAll('.tab').forEach(t => t.onclick = () => {
+  document.querySelectorAll('.tab, .pane').forEach(e => e.classList.toggle('on', e.dataset.l === t.dataset.l));
+});
+</script></body></html>

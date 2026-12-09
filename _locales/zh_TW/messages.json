@@ -57,7 +57,7 @@
     "message": "還沒偵測到影片"
   },
   "emptyHint": {
-    "message": "先在頁面上按播放，再打開這裡。"
+    "message": "打開單一影片頁並開始播放，再打開這裡。"
   },
   "noteTs": {
     "message": "編碼不是 H.264＋AAC，存成 .ts"

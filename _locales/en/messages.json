@@ -57,7 +57,7 @@
     "message": "No videos found yet"
   },
   "emptyHint": {
-    "message": "Play the video on the page, then open this again."
+    "message": "Open the video's own page and play it, then open this again."
   },
   "noteTs": {
     "message": "Not H.264 + AAC, saved as .ts"

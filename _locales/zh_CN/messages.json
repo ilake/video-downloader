@@ -57,7 +57,7 @@
     "message": "还没检测到视频"
   },
   "emptyHint": {
-    "message": "先在页面上播放视频，再打开这里。"
+    "message": "打开单个视频页并开始播放，再打开这里。"
   },
   "noteTs": {
     "message": "编码不是 H.264＋AAC，已存为 .ts"
