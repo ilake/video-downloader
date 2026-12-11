@@ -167,7 +167,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg.type === 'start') {
     if (isYouTube(msg.src)) return;
     // From the popup: queue the job, then start it if there is room.
-    const params = { job: msg.job, src: msg.src, referer: msg.referer, title: msg.title, text: msg.text, mode: msg.mode };
+    const params = { job: msg.job, src: msg.src, referer: msg.referer, title: msg.title, text: msg.text, mode: msg.mode, audio: msg.audio };
     updateJob(msg.job, {
       title: msg.title, thumb: msg.thumb || '', state: 'queued', queuedAt: Date.now(), params,
       done: 0, total: 0, name: '', note: [], error: '',

@@ -66,7 +66,7 @@
     "message": "m3u8 プレイリストではありません。"
   },
   "errEncrypted": {
-    "message": "このストリームは暗号化されています（EXT-X-KEY）。非対応です。"
+    "message": "この動画は DRM で保護されているため保存できません。"
   },
   "errNoSegments": {
     "message": "プレイリストにセグメントがありません。"
@@ -121,5 +121,17 @@
   },
   "reviewClose": {
     "message": "閉じる"
+  },
+  "audioOnly": {
+    "message": "音声のみ (.m4a)"
+  },
+  "videoOption": {
+    "message": "動画"
+  },
+  "errKey": {
+    "message": "暗号化されたストリームの鍵を取得できませんでした。"
+  },
+  "errNoAudio": {
+    "message": "保存できる音声トラックがありません。"
   }
 }

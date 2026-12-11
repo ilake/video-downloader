@@ -191,6 +191,18 @@ const SITES = [
 ];
 
 // The video of this tab as a list item, from the site's own data, or null.
+// Other playlists of the same video to offer in the quality menu.
+// Vimeo's player asks for AV1 only ("omit=h264-..."). The same playlist without that gives H.264,
+// which plays in every player.
+function hlsAlternates(url) {
+  const u = new URL(url);
+  if (!/(^|\.)vimeocdn\.com$/i.test(u.hostname)) return [];
+  const omit = u.searchParams.get('omit');
+  if (!omit || !omit.split('-').includes('h264')) return [];
+  u.searchParams.set('omit', 'av1-hevc-opus');
+  return [u.href];
+}
+
 async function siteItem(tab) {
   let url;
   try { url = new URL(tab.url); } catch { return null; }

@@ -24,7 +24,10 @@ function parse(text, base) {
   let init = null; // the EXT-X-MAP in force
   const inits = []; // every EXT-X-MAP, in order
   const segInit = []; // index in inits of each segment's init, or -1 (TS)
-  let encrypted = false;
+  let encrypted = false; // DRM (SAMPLE-AES, or a key system): cannot be saved
+  let key = null; // the AES-128 key in force: { uri, iv } (iv: 16 bytes, or null to use the sequence number)
+  const keys = []; // key of each segment: { uri, iv }, or null
+  let seq = 0; // media sequence number of the next segment: the IV when the key gives none
   const ranges = []; // byte range of each segment, or null for the whole file
   let pendingRange = null;
   const rangeEnd = {}; // url -> end of its last range: a range without "@offset" continues from there
@@ -48,12 +51,18 @@ function parse(text, base) {
       ended = true;
     } else if (line.startsWith('#EXT-X-PLAYLIST-TYPE:')) {
       vod = line.slice(21) === 'VOD';
+    } else if (line.startsWith('#EXT-X-MEDIA-SEQUENCE:')) {
+      seq = Number(line.slice(22)) || 0;
     } else if (line.startsWith('#EXT-X-KEY:')) {
+      // AES-128 with a plain key file ("identity") is decrypted here. Anything else is DRM.
       const a = attrs(line.slice(11));
-      if (a.METHOD && a.METHOD !== 'NONE') encrypted = true;
+      if (!a.METHOD || a.METHOD === 'NONE') key = null;
+      else if (a.METHOD === 'AES-128' && a.URI && (!a.KEYFORMAT || a.KEYFORMAT === 'identity')) key = { uri: new URL(a.URI, base).href, iv: ivBytes(a.IV) };
+      else encrypted = true;
     } else if (line.startsWith('#EXT-X-MAP:')) {
       const a = attrs(line.slice(11));
       init = { url: new URL(a.URI, base).href, range: null };
+      if (key) { if (!key.iv) encrypted = true; else init.key = key; } // an encrypted map needs its own IV
       const m = /^(\d+)(?:@(\d+))?$/.exec(a.BYTERANGE || '');
       if (m) { const start = Number(m[2] || 0); init.range = { start, end: start + Number(m[1]) - 1 }; } // no "@offset": from byte 0
       // The same map again (often after an ad break) reuses the earlier entry.
@@ -67,10 +76,12 @@ function parse(text, base) {
     } else if (!line.startsWith('#')) {
       const url = new URL(line, base).href;
       if (pendingVariant) {
-        variants.push({ url, bw: Number(pendingVariant.BANDWIDTH) || 0, res: pendingVariant.RESOLUTION || '', audio: pendingVariant.AUDIO });
+        variants.push({ url, bw: Number(pendingVariant.BANDWIDTH) || 0, res: pendingVariant.RESOLUTION || '', audio: pendingVariant.AUDIO, codecs: pendingVariant.CODECS || '' });
         pendingVariant = null;
       } else {
         segments.push(url);
+        keys.push(key && { uri: key.uri, iv: key.iv || seqIv(seq) });
+        seq++;
         segInit.push(init ? inits.indexOf(init) : -1);
         durs.push(segDur);
         segDur = 0;
@@ -94,7 +105,44 @@ function parse(text, base) {
   const live = !ended && !vod;
   // fMP4 when the segments have a map. A playlist that mixes TS and fMP4 segments is not supported.
   if (segInit.some((x) => x < 0) && segInit.some((x) => x >= 0)) throw new Error('i18n:errFormat');
-  return { variants, segments, ranges, durs, init: segInit[0] >= 0 ? inits[segInit[0]] : null, inits, segInit, encrypted, live };
+  return { variants, segments, ranges, keys, durs, init: segInit[0] >= 0 ? inits[segInit[0]] : null, inits, segInit, encrypted, live };
+}
+
+// "0x00112233..." (EXT-X-KEY IV) to 16 bytes, or null.
+function ivBytes(hex) {
+  const h = (hex || '').replace(/^0x/i, '');
+  if (!/^[0-9a-f]{1,32}$/i.test(h)) return null;
+  return Uint8Array.from(h.padStart(32, '0').match(/../g), (x) => parseInt(x, 16));
+}
+// No IV in the key: the segment's media sequence number, as a 16-byte big-endian number.
+function seqIv(n) {
+  const iv = new Uint8Array(16);
+  new DataView(iv.buffer).setUint32(12, n >>> 0);
+  new DataView(iv.buffer).setUint32(8, Math.floor(n / 4294967296));
+  return iv;
+}
+
+// AES-128 keys, by URI. A key file is 16 bytes. A failed read is removed, so a retry reads it again.
+const cryptoKeys = new Map();
+function cryptoKey(uri, signal) {
+  if (!cryptoKeys.has(uri)) {
+    const p = get(uri, 'buffer', signal).then((buf) => {
+      if (buf.byteLength !== 16) throw new Error('i18n:errKey');
+      return crypto.subtle.importKey('raw', buf, 'AES-CBC', false, ['decrypt']);
+    });
+    p.catch(() => cryptoKeys.delete(uri));
+    cryptoKeys.set(uri, p);
+  }
+  return cryptoKeys.get(uri);
+}
+// Decrypt one segment (AES-128 CBC, PKCS#7 padding). A wrong key fails here.
+async function decrypt(buf, key, signal) {
+  const k = await cryptoKey(key.uri, signal);
+  try {
+    return await crypto.subtle.decrypt({ name: 'AES-CBC', iv: key.iv }, k, buf);
+  } catch {
+    throw new Error('i18n:errKey');
+  }
 }
 
 // One request. Stops with "timeout" when no bytes arrive for IDLE_MS: a hung connection
@@ -168,12 +216,15 @@ function clock(sec) {
   return h ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`;
 }
 
+// Blob type of a sound-only file. With "audio/mp4" Chrome renames the file to .mp4; this type keeps .m4a.
+const M4A_TYPE = 'audio/x-m4a';
+
 const hostsOf = (urls) => [...new Set(urls.map((u) => new URL(u).hostname))];
 
 const AHEAD = 12; // max segments held in memory, waiting for their turn
 
 // Fetch segments in parallel but hand them to `handle` strictly in order.
-// Each item is a URL, or { url, range } for a part of a file.
+// Each item is a URL, or { url, range, key } for a part of a file or an AES-128 segment.
 async function fetchInOrder(urls, handle, signal) {
   const ready = new Map();
   let next = 0, cursor = 0, failed = null;
@@ -185,7 +236,10 @@ async function fetchInOrder(urls, handle, signal) {
       if (next - cursor >= AHEAD) { await wait(); continue; }
       const i = next++;
       const it = urls[i];
-      try { ready.set(i, await (typeof it === 'string' ? get(it, 'buffer', signal) : get(it.url, 'buffer', signal, it.range))); } catch (e) { failed ||= e; }
+      try {
+        const buf = await (typeof it === 'string' ? get(it, 'buffer', signal) : get(it.url, 'buffer', signal, it.range || undefined));
+        ready.set(i, it.key ? await decrypt(buf, it.key, signal) : buf);
+      } catch (e) { failed ||= e; }
       wake();
     }
   }
@@ -235,7 +289,8 @@ async function removeFiles(names) {
 // Read in parts, several at a time, so that a slow server or a broken connection costs one part only.
 // A server without range support sends the whole file in one response.
 const PART = 4 * 1024 * 1024;
-async function runFile({ job, src, referer, title }, signal) {
+// audio: keep the sound track only (.m4a), read from the file on disk at the end.
+async function runFile({ job, src, referer, title, audio }, signal) {
   await send({ type: 'referer', job, referer, hosts: hostsOf([src]) });
   const head = await fetch(src, { credentials: 'include', headers: { Range: 'bytes=0-0' }, signal });
   head.body?.cancel().catch(() => {});
@@ -254,9 +309,12 @@ async function runFile({ job, src, referer, title }, signal) {
     }, signal);
     signal.throwIfAborted();
     await file.writer.close();
-    const url = URL.createObjectURL(new Blob([await file.handle.getFile()], { type: 'video/mp4' }));
+    const whole = await file.handle.getFile();
+    if (audio) progress(job, { state: 'merging' });
+    const blob = audio ? new Blob(await mp4SoundOnly(whole), { type: M4A_TYPE }) : new Blob([whole], { type: 'video/mp4' });
+    const url = URL.createObjectURL(blob);
     jobFiles.set(url, [file.name]);
-    await send({ type: 'save', job, url, filename: `${title}.mp4`, note: [] });
+    await send({ type: 'save', job, url, filename: `${title}.${audio ? 'm4a' : 'mp4'}`, note: [] });
   } catch (e) {
     await file.writer.close().catch(() => {});
     await removeFiles([file.name]);
@@ -266,9 +324,10 @@ async function runFile({ job, src, referer, title }, signal) {
 
 // text: the manifest itself, when it has no file of its own (Bilibili).
 // mode 'file': a plain media file (runFile).
-async function runJob({ job, src, referer, title, text: given, mode }, signal) {
+// audio: save the sound track only, as .m4a.
+async function runJob({ job, src, referer, title, text: given, mode, audio = false }, signal) {
   progress(job, { state: 'downloading', done: 0, total: 0 });
-  if (mode === 'file') return runFile({ job, src, referer, title }, signal);
+  if (mode === 'file') return runFile({ job, src, referer, title, audio }, signal);
   // Many CDNs refuse requests without the page's Referer. The service worker sets it.
   await send({ type: 'referer', job, referer, hosts: hostsOf([src]) });
   let mediaUrl = src;
@@ -276,10 +335,12 @@ async function runJob({ job, src, referer, title, text: given, mode }, signal) {
   // src may end in "#vdl-var=<url>": the HLS variant chosen in the popup. src itself is the master playlist.
   const wantedVariant = decodeURIComponent(src.split('#vdl-var=')[1] || '');
   const text = given || await get(src, 'text', signal);
-  if (/<MPD[\s>]/.test(text.slice(0, 4096))) return runDash({ job, src, referer, title, text }, signal);
+  if (/<MPD[\s>]/.test(text.slice(0, 4096))) return runDash({ job, src, referer, title, text, audio }, signal);
   let pl = parse(text, src);
   if (pl.variants.length) {
-    const best = pl.variants.find((v) => wantedVariant && v.url === wantedVariant) || pl.variants.sort((a, b) => b.bw - a.bw)[0]; // chosen, else best quality
+    // Chosen in the popup, else the best H.264 quality (plays everywhere), else the best quality.
+    const best = pl.variants.find((v) => wantedVariant && v.url === wantedVariant) ||
+      pl.variants.sort(variantOrder)[0];
     mediaUrl = best.url;
     audioUrl = best.audioUrl;
     await send({ type: 'referer', job, referer, hosts: hostsOf([src, mediaUrl, ...(audioUrl ? [audioUrl] : [])]) });
@@ -296,14 +357,22 @@ async function runJob({ job, src, referer, title, text: given, mode }, signal) {
   if (audioUrl) {
     apl = parse(await get(audioUrl, 'text', signal), audioUrl);
     check(apl);
-    if (Boolean(pl.init) !== Boolean(apl.init)) throw new Error('i18n:errSeparateAudio'); // one TS, one fMP4
+    if (!audio && Boolean(pl.init) !== Boolean(apl.init)) throw new Error('i18n:errSeparateAudio'); // one TS, one fMP4
   }
-  // What fetchInOrder downloads: a URL, or { url, range } for part of a file (EXT-X-BYTERANGE).
-  const items = (p) => p.segments.map((url, i) => (p.ranges[i] ? { url, range: p.ranges[i] } : url));
+  // Sound only, from its own playlist: the video segments are not needed at all.
+  const soundList = Boolean(audio && apl);
+  if (soundList) { pl = apl; apl = null; }
+  // What fetchInOrder downloads: a URL, or { url, range, key } for part of a file (EXT-X-BYTERANGE)
+  // or an AES-128 segment.
+  const items = (p) => p.segments.map((url, i) => (p.ranges[i] || p.keys[i] ? { url, range: p.ranges[i], key: p.keys[i] } : url));
+  const keyUrls = (p) => (p ? p.keys.filter(Boolean).map((k) => k.uri) : []);
+  const ext = audio ? 'm4a' : 'mp4';
+  const mime = audio ? M4A_TYPE : 'video/mp4';
   const expected = pl.durs.reduce((x, y) => x + y, 0); // length the saved file must have
   // Warnings for a file that saved but may be wrong. The popup shows them in amber.
   const notes = [];
-  await send({ type: 'referer', job, referer, hosts: hostsOf([src, mediaUrl, ...pl.segments, ...pl.inits.map((x) => x.url), ...(apl ? [audioUrl, ...apl.segments, ...apl.inits.map((x) => x.url)] : [])]) });
+  await send({ type: 'referer', job, referer, hosts: hostsOf([src, mediaUrl, ...pl.segments, ...pl.inits.map((x) => x.url), ...keyUrls(pl),
+    ...(apl ? [audioUrl, ...apl.segments, ...apl.inits.map((x) => x.url), ...keyUrls(apl)] : [])]) });
 
   const root = await opfsReady;
   const id = crypto.randomUUID();
@@ -324,13 +393,16 @@ async function runJob({ job, src, referer, title, text: given, mode }, signal) {
     const total = pl.segments.length + (apl ? apl.segments.length : 0);
     if (pl.init) {
       // fMP4 segments (EXT-X-MAP): sample data goes to the video and audio files, fmp4.js builds the MP4 header.
-      const remuxer = createFmp4Remuxer();
+      const remuxer = createFmp4Remuxer({ audioOnly: audio });
       let done = 0;
       for (const [source, p] of [['main', pl], ['audio', apl]]) {
         if (!p) continue;
         // Each segment is read with its own map (EXT-X-MAP can change, for example around an ad break).
         const initBufs = [];
-        for (const x of p.inits) initBufs.push(await get(x.url, 'buffer', signal, x.range || undefined));
+        for (const x of p.inits) {
+          const buf = await get(x.url, 'buffer', signal, x.range || undefined);
+          initBufs.push(x.key ? await decrypt(buf, x.key, signal) : buf);
+        }
         let current = -1;
         await fetchInOrder(items(p), async (buf, i) => {
           if (p.segInit[i] !== current) {
@@ -350,23 +422,25 @@ async function runJob({ job, src, referer, title, text: given, mode }, signal) {
         notes.push(`i18n:warnLength|${clock(end.seconds)}|${clock(expected)}`);
       }
       await closeAll();
-      const url = URL.createObjectURL(new Blob([end.head, await files.video.handle.getFile(), await files.audio.handle.getFile()], { type: 'video/mp4' }));
+      const url = URL.createObjectURL(new Blob([end.head, await files.video.handle.getFile(), await files.audio.handle.getFile()], { type: mime }));
       jobFiles.set(url, names);
-      await send({ type: 'save', job, url, filename: `${title}.mp4`, note: notes });
+      await send({ type: 'save', job, url, filename: `${title}.${ext}`, note: notes });
       return;
     }
 
     // TS segments: mode 'mp4' (remuxed into the video + audio files) or 'raw' (bytes copied as they are)
     let mode = null;
-    const remuxer = createTsRemuxer({ separateAudio: Boolean(apl) });
+    const remuxer = createTsRemuxer({ separateAudio: Boolean(apl) || soundList, audioOnly: audio });
     await fetchInOrder(items(pl), async (buf, i) => {
       if (mode !== 'raw') {
-        const out = remuxer.push(buf);
+        // A sound playlist: TS, or packed audio (ADTS after an ID3 tag).
+        const out = soundList ? remuxer.pushAudio(buf) : remuxer.push(buf);
         if (out) {
           mode = 'mp4';
-          await writeAll(files.video, out.video);
+          if (!audio) await writeAll(files.video, out.video);
           await writeAll(files.audio, out.audio);
         } else {
+          if (audio) throw new Error('i18n:errNoAudio'); // the sound is not AAC
           if (apl) throw new Error('i18n:errSeparateAudio'); // cannot keep two TS streams as one file
           mode = 'raw'; // not H.264 + AAC: keep the TS stream as it is
           await files.raw.writer.write(buf);
@@ -388,7 +462,7 @@ async function runJob({ job, src, referer, title, text: given, mode }, signal) {
       signal.throwIfAborted();
     }
 
-    let parts, ext = 'mp4', type = 'video/mp4';
+    let parts, outExt = ext, type = mime;
     if (mode === 'mp4') {
       progress(job, { state: 'merging' });
       const end = remuxer.finish();
@@ -396,21 +470,21 @@ async function runJob({ job, src, referer, title, text: given, mode }, signal) {
       if (expected && Math.abs(end.seconds - expected) > Math.max(3, 0.02 * expected)) {
         notes.push(`i18n:warnLength|${clock(end.seconds)}|${clock(expected)}`);
       }
-      await writeAll(files.video, end.video);
+      if (!audio) await writeAll(files.video, end.video);
       await writeAll(files.audio, end.audio);
       await closeAll();
       parts = [end.head, await files.video.handle.getFile(), await files.audio.handle.getFile()];
     } else {
       await closeAll();
       parts = [await files.raw.handle.getFile()];
-      ext = 'ts';
+      outExt = 'ts';
       type = 'video/mp2t';
       notes.push('i18n:noteTs');
     }
     // Files from OPFS are read from disk when Chrome saves the Blob.
     const url = URL.createObjectURL(new Blob(parts, { type }));
     jobFiles.set(url, names);
-    await send({ type: 'save', job, url, filename: `${title}.${ext}`, note: notes });
+    await send({ type: 'save', job, url, filename: `${title}.${outExt}`, note: notes });
   } catch (e) {
     await closeAll();
     await removeFiles(names);
@@ -421,7 +495,7 @@ async function runJob({ job, src, referer, title, text: given, mode }, signal) {
 // DASH: pick one video and one audio stream, download both, merge their fMP4 data into one MP4.
 // A manifest with several periods (a show split by ad breaks) is saved whole: the periods are joined in order.
 // src may end in "#vdl-rep=<id>": the video quality chosen in the popup.
-async function runDash({ job, src, referer, title, text }, signal) {
+async function runDash({ job, src, referer, title, text, audio = false }, signal) {
   const mpd = parseMpd(text, src);
   if (mpd.live) throw new Error('i18n:errLive');
   if (mpd.encrypted) throw new Error('i18n:errEncrypted');
@@ -441,7 +515,9 @@ async function runDash({ job, src, referer, title, text }, signal) {
   };
   // Kinds the file gets: those of the longest period. A period without one of them is left out,
   // so that the picture and the sound stay in step.
-  const kinds = [...(chosen ? ['video'] : []), ...(mpd.audio.length ? ['audio'] : [])];
+  // Sound only: the audio streams alone.
+  const kinds = audio ? ['audio'] : [...(chosen ? ['video'] : []), ...(mpd.audio.length ? ['audio'] : [])];
+  if (audio && !mpd.audio.length) throw new Error('i18n:errNoAudio');
   if (!kinds.length) throw new Error('i18n:errNoSegments');
   const parts = mpd.periods
     .map((p) => ({ video: chosen && p.video.length ? pickVideo(p.video) : null, audio: p.audio.length ? pickAudio(p.audio) : null }))
@@ -465,7 +541,7 @@ async function runDash({ job, src, referer, title, text }, signal) {
   const names = Object.values(files).map((f) => f.name);
   const closeAll = () => Promise.all(Object.values(files).map((f) => f.writer.close().catch(() => {})));
   try {
-    const remuxer = createFmp4Remuxer();
+    const remuxer = createFmp4Remuxer({ audioOnly: audio });
     const total = streams.reduce((n, [, s]) => n + s.segments.length, 0);
     let done = 0;
     // All video periods first, then all audio periods: each kind goes to its own file in order.
@@ -489,9 +565,9 @@ async function runDash({ job, src, referer, title, text }, signal) {
       notes.push(`i18n:warnLength|${clock(end.seconds)}|${clock(expected)}`);
     }
     await closeAll();
-    const url = URL.createObjectURL(new Blob([end.head, await files.video.handle.getFile(), await files.audio.handle.getFile()], { type: 'video/mp4' }));
+    const url = URL.createObjectURL(new Blob([end.head, await files.video.handle.getFile(), await files.audio.handle.getFile()], { type: audio ? M4A_TYPE : 'video/mp4' }));
     jobFiles.set(url, names);
-    await send({ type: 'save', job, url, filename: `${title}.mp4`, note: notes });
+    await send({ type: 'save', job, url, filename: `${title}.${audio ? 'm4a' : 'mp4'}`, note: notes });
   } catch (e) {
     await closeAll();
     await removeFiles(names);

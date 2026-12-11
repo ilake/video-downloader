@@ -66,7 +66,7 @@
     "message": "不是 m3u8 播放列表。"
   },
   "errEncrypted": {
-    "message": "此串流已加密（EXT-X-KEY），不支持。"
+    "message": "这个视频有 DRM 保护，无法保存。"
   },
   "errNoSegments": {
     "message": "播放列表中没有片段。"
@@ -121,5 +121,17 @@
   },
   "reviewClose": {
     "message": "关闭"
+  },
+  "audioOnly": {
+    "message": "只要声音 (.m4a)"
+  },
+  "videoOption": {
+    "message": "视频"
+  },
+  "errKey": {
+    "message": "拿不到这个加密串流的密钥。"
+  },
+  "errNoAudio": {
+    "message": "这个视频没有可以保存的声音轨。"
   }
 }

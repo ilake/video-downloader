@@ -88,6 +88,30 @@ function playlistSeconds(text, base) {
   return { seconds: segs.reduce((a, s) => a + s.dur, 0), first: segs[0] || null, init: segs[0] ? segs[0].init : init };
 }
 
+// Quality variants of one master playlist, added to item x. Their playlists are hidden from the list.
+function readVariants(x, master, text, hidden) {
+  let inf = null;
+  for (const raw of text.split(/\r?\n/)) {
+    const l = raw.trim();
+    if (l.startsWith('#EXT-X-STREAM-INF:')) inf = l;
+    // Audio and subtitle renditions (EXT-X-MEDIA URI=): the player loads them too. Alone they are not the video.
+    else if (l.startsWith('#EXT-X-MEDIA:')) {
+      const uri = (l.match(/[:,]URI="([^"]+)"/) || [])[1];
+      if (uri) hidden.add(new URL(uri, master).href);
+    } else if (l && !l.startsWith('#') && inf) {
+      const url = new URL(l, master).href;
+      const bw = Number((inf.match(/[:,]BANDWIDTH=(\d+)/) || [])[1]) || 0;
+      const h = (inf.match(/RESOLUTION=\d+x(\d+)/) || [])[1];
+      const codecs = (inf.match(/[:,]CODECS="([^"]*)"/) || [])[1] || '';
+      // The job gets the master playlist with the chosen variant after "#vdl-var=": only the master
+      // names the separate audio playlist (EXT-X-MEDIA) that goes with the picture.
+      x.variants.push({ url: `${master}#vdl-var=${encodeURIComponent(url)}`, media: url, bw, codecs, codec: videoCodec(codecs), label: h ? `${h}p` : `${(bw / 1e6).toFixed(1)} Mbps` });
+      hidden.add(url);
+      inf = null;
+    }
+  }
+}
+
 // Read each HLS playlist once: quality variants and length.
 // The player also loads one variant, so hide variants whose master is in the list.
 async function readHls(items) {
@@ -98,26 +122,18 @@ async function readHls(items) {
       x.variants = [];
       // Named like a playlist but not one (an ad description, an error page): not a video.
       if (!text.trimStart().startsWith('#EXTM3U')) { hidden.add(x.url); return; }
-      let inf = null;
-      for (const raw of text.split(/\r?\n/)) {
-        const l = raw.trim();
-        if (l.startsWith('#EXT-X-STREAM-INF:')) inf = l;
-        // Audio and subtitle renditions (EXT-X-MEDIA URI=): the player loads them too. Alone they are not the video.
-        else if (l.startsWith('#EXT-X-MEDIA:')) {
-          const uri = (l.match(/[:,]URI="([^"]+)"/) || [])[1];
-          if (uri) hidden.add(new URL(uri, x.url).href);
-        } else if (l && !l.startsWith('#') && inf) {
-          const url = new URL(l, x.url).href;
-          const bw = Number((inf.match(/[:,]BANDWIDTH=(\d+)/) || [])[1]) || 0;
-          const h = (inf.match(/RESOLUTION=\d+x(\d+)/) || [])[1];
-          // The job gets the master playlist with the chosen variant after "#vdl-var=": only the master
-          // names the separate audio playlist (EXT-X-MEDIA) that goes with the picture.
-          x.variants.push({ url: `${x.url}#vdl-var=${encodeURIComponent(url)}`, media: url, bw, label: h ? `${h}p` : `${(bw / 1e6).toFixed(1)} Mbps` });
-          hidden.add(url);
-          inf = null;
-        }
+      // Other playlists of the same video (sites.js), for codecs the player did not ask for.
+      const lists = [[x.url, text]];
+      for (const alt of hlsAlternates(x.url)) {
+        const t = await getText(alt).catch(() => '');
+        if (t.trimStart().startsWith('#EXTM3U')) lists.push([alt, t]);
       }
-      x.variants.sort((a, b) => b.bw - a.bw);
+      for (const [master, body] of lists) readVariants(x, master, body, hidden);
+      // H.264 first, then AAC sound, then best quality: the first entry is the default, and it must play everywhere.
+      // One entry per size and codec: the others differ only in sound format or bit rate.
+      x.variants.sort(variantOrder);
+      const seen = new Set();
+      x.variants = x.variants.filter((v) => !seen.has(v.label + v.codec) && seen.add(v.label + v.codec));
       // Use the lowest quality for the thumbnail: smallest download.
       const media = x.variants.length ? x.variants[x.variants.length - 1].media : x.url;
       const info = playlistSeconds(media === x.url ? text : await getText(media), media);
@@ -139,11 +155,13 @@ async function readDash(items) {
       x.seconds = mpd.seconds;
       mpd.files.forEach((f) => hidden.add(f));
       const seen = new Set();
+      // mpd.video: H.264 first, so the first entry (the default) plays everywhere.
       x.variants = mpd.video.map((r) => {
+        const codec = videoCodec(r.codecs);
         let label = r.height ? `${r.height}p` : `${(r.bw / 1e6).toFixed(1)} Mbps`;
-        if (seen.has(label)) label += ` ${(r.bw / 1e6).toFixed(1)} Mbps`; // same height, other bit rate or codec
-        seen.add(label);
-        return { url: `${x.url}#vdl-rep=${encodeURIComponent(r.id)}`, bw: r.bw, label };
+        if (seen.has(label + codec)) label += ` ${(r.bw / 1e6).toFixed(1)} Mbps`; // same height and codec, other bit rate
+        seen.add(label + codec);
+        return { url: `${x.url}#vdl-rep=${encodeURIComponent(r.id)}`, bw: r.bw, label, codec };
       });
     } catch { /* keep the item; the download reports the problem */ }
   }));
@@ -278,7 +296,7 @@ async function pageThumb(tab) {
 const BUSY = ['queued', 'downloading', 'merging', 'saving'];
 // Errors that come from the stream itself: a retry gets the same result, so no retry button.
 // Network errors (HTTP status, timeouts) and an interrupted save can be retried.
-const FINAL_ERRORS = new Set(['errNotM3u8', 'errEncrypted', 'errNoSegments', 'errNoH264', 'errLive', 'errSeparateAudio', 'errFormat', 'errNoRange']
+const FINAL_ERRORS = new Set(['errNotM3u8', 'errEncrypted', 'errNoSegments', 'errNoH264', 'errLive', 'errSeparateAudio', 'errFormat', 'errNoRange', 'errNoAudio', 'errKey']
   .map((k) => 'i18n:' + k));
 
 // Bar width and text for one job record.
@@ -457,42 +475,65 @@ async function main() {
 
     const quality = div.querySelector('.quality');
     const variants = item.variants || [];
-    for (const v of variants) quality.add(new Option(v.label, v.url));
-    quality.hidden = variants.length < 2; // one choice: nothing to pick
+    // Codecs other than H.264 are named, so the user knows the file may not play everywhere.
+    for (const v of variants) quality.add(new Option(v.codec ? `${v.label} · ${v.codec}` : v.label, v.url));
+    // Sound only, saved as .m4a: streams, and MP4 files (read through a job, which keeps the sound track only).
+    const plainFile = item.kind === 'file' && !item.viaJob;
+    const canAudio = !plainFile || ['mp4', 'm4v', 'mov'].includes(extOf(item));
+    if (canAudio) {
+      if (!variants.length) quality.add(new Option(t('videoOption'), '')); // the video itself, so there is a choice
+      quality.add(new Option(t('audioOnly'), 'audio'));
+    }
+    quality.hidden = quality.options.length < 2; // one choice: nothing to pick
+    const audio = () => quality.value === 'audio';
 
     // The name box shows the final file name: page title + quality. The user can edit it.
     const title = div.querySelector('.title');
-    const ext = item.kind === 'file' && !item.viaJob ? extOf(item) : 'mp4';
-    div.querySelector('.ext').textContent = '.' + ext;
+    const videoExt = plainFile ? extOf(item) : 'mp4';
+    const ext = () => (audio() ? 'm4a' : videoExt);
+    const extEl = div.querySelector('.ext');
     // A sites.js item may bring its own title (caption), better than a generic tab title.
     // "(20+) " at the start of a tab title is an unread count, not part of the name.
-    const autoName = () => safeName((item.pageTitle || (tab.title || '').replace(/^\(\d+\+?\)\s*/, '')).slice(0, 80)) + (variants.length ? ' ' + quality.selectedOptions[0].text : '');
+    const chosen = () => variants.find((v) => v.url === quality.value);
+    const autoName = () => safeName((item.pageTitle || (tab.title || '').replace(/^\(\d+\+?\)\s*/, '')).slice(0, 80)) + (chosen() ? ' ' + chosen().label : '');
     title.value = autoName();
+    extEl.textContent = '.' + ext();
     let edited = false;
     title.oninput = () => { edited = true; };
-    quality.onchange = () => { if (!edited) title.value = autoName(); };
+    quality.onchange = () => {
+      if (!edited) title.value = autoName();
+      extEl.textContent = '.' + ext();
+    };
 
-    const jobKey = 'job:' + item.url;
-    rows.set(jobKey, div);
+    // The sound-only download is a job of its own, so it can run next to the video download.
+    const jobOf = () => item.url + (audio() ? '#vdl-audio' : '');
+    rows.set('job:' + item.url, div);
+    if (canAudio) rows.set('job:' + item.url + '#vdl-audio', div);
     itemRows.push([item, div]);
     const dl = div.querySelector('.dl');
     dl.onclick = async () => {
       const base = safeName(title.value);
-      if (item.kind === 'file' && !item.viaJob) {
-        chrome.downloads.download({ url: item.url, filename: `${base}.${ext}`, conflictAction: 'uniquify' });
+      if (plainFile && !audio()) {
+        chrome.downloads.download({ url: item.url, filename: `${base}.${videoExt}`, conflictAction: 'uniquify' });
         dl.querySelector('.label').textContent = t('btnStarted');
         dl.disabled = true;
         return;
       }
+      // Sound only: the default video choice carries the sound (HLS: its audio group).
       // A sites.js file: the job downloads the chosen MP4 with the page's Referer.
-      const src = variants.length ? quality.value : item.viaJob ? item.fileUrl : item.url;
+      const pick = audio() || !quality.value ? (variants[0]?.url || '') : quality.value;
+      const src = pick || (item.viaJob ? item.fileUrl : item.url);
+      const job = jobOf();
       itemState(div, { state: 'queued' });
       const img = div.querySelector('.thumb img');
       // The service worker runs the job in a hidden offscreen document. It keeps going after this popup closes.
       const sent = img.hidden ? '' : img.src;
-      chrome.runtime.sendMessage({ type: 'start', job: item.url, src, referer: tab.url, title: base, thumb: sent, text: item.inline ? item.mpdText : undefined, mode: item.viaJob ? 'file' : undefined });
+      chrome.runtime.sendMessage({
+        type: 'start', job, src, referer: tab.url, title: base, thumb: sent,
+        text: item.inline ? item.mpdText : undefined, mode: item.kind === 'file' ? 'file' : undefined, audio: audio() || undefined,
+      });
       // The stream frame may still be loading. Send it when ready: it beats the page screenshot.
-      item.thumbReady?.then((t) => { if (t && t !== sent) chrome.runtime.sendMessage({ type: 'thumb', job: item.url, thumb: t }); });
+      item.thumbReady?.then((t) => { if (t && t !== sent) chrome.runtime.sendMessage({ type: 'thumb', job, thumb: t }); });
     };
     listEl.appendChild(div);
   }

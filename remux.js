@@ -218,7 +218,8 @@ function readId3(b) {
 // The final file is: head, then all video bytes, then all audio bytes.
 // With { separateAudio: true } the audio comes from its own playlist through pushAudio(),
 // and any audio inside the video segments is ignored.
-function createTsRemuxer({ separateAudio = false } = {}) {
+// With { audioOnly: true } the video is skipped: the file gets the sound track only (.m4a).
+function createTsRemuxer({ separateAudio = false, audioOnly = false } = {}) {
   // TS demux state. `main` reads the video segments, `side` reads separate audio segments.
   const newDemux = () => ({ pmtPid: -1, videoPid: -1, audioPid: -1, videoType: 0, audioType: 0, pmtDone: false, pes: {} });
   const main = newDemux(), side = newDemux();
@@ -329,7 +330,7 @@ function createTsRemuxer({ separateAudio = false } = {}) {
     const dts = flags & 0x40 ? unwrap(readTs(buf, 14)) : undefined;
     const payload = buf.subarray(9 + buf[8]);
     if (d === side) { if (pid === d.audioPid) onAudio(payload, pts); }
-    else if (pid === d.videoPid) onVideo(payload, pts, dts);
+    else if (pid === d.videoPid) { if (!audioOnly) onVideo(payload, pts, dts); }
     else if (!separateAudio) onAudio(payload, pts);
   }
 
@@ -384,7 +385,28 @@ function createTsRemuxer({ separateAudio = false } = {}) {
     return out;
   }
 
+  // Sound only: one AAC track, from its first frame.
+  function buildAudioHead() {
+    if (!aSizes.length || !aac || !AAC_RATES[aac.sfi]) throw new Error('i18n:errNoAudio');
+    const rate = AAC_RATES[aac.sfi];
+    const mediaDur = aSizes.length * 1024;
+    const movieDur = Math.round((mediaDur * CLOCK) / rate);
+    const ftyp = box('ftyp', str('M4A '), u32(0), str('M4A '), str('isom'), str('mp42'));
+    const build = (aOff) => box('moov',
+      fullBox('mvhd', 0, 0, u32(0), u32(0), u32(CLOCK), u32(movieDur), u32(0x00010000), u16(0x0100),
+        new Uint8Array(10), MATRIX, new Uint8Array(24), u32(2)),
+      trak({
+        id: 1, kind: 'audio', movieDur, timescale: rate, mediaDur, edits: [{ dur: movieDur, mediaTime: 0 }],
+        sampleEntry: mp4a(aac), durations: new Array(aSizes.length).fill(1024), sizes: aSizes, offset: aOff,
+      }));
+    const headSize = ftyp.length + build(0).length + 16;
+    const moov = build(headSize);
+    const mdatHeader = Uint8Array.from([...u32(1), ...str('mdat'), ...u64(16 + aBytes)]);
+    return { head: concatBytes([ftyp, moov, mdatHeader], headSize), hasAudio: true, seconds: movieDur / CLOCK };
+  }
+
   function buildHead() {
+    if (audioOnly) return buildAudioHead();
     if (!vSizes.length || !sps || !pps) throw new Error('i18n:errNoH264');
 
     // Video timing. Bad gaps (stream breaks, ad joins) get the normal frame length.
@@ -462,7 +484,7 @@ function createTsRemuxer({ separateAudio = false } = {}) {
         packet(main, b, off);
         off += 188;
       }
-      if (main.videoType && main.videoType !== 0x1b) return null; // only H.264 video
+      if (!audioOnly && main.videoType && main.videoType !== 0x1b) return null; // only H.264 video
       if (!separateAudio && main.audioType && main.audioType !== 0x0f) return null; // only AAC audio
       return drain();
     },

@@ -101,7 +101,8 @@ function chunksOf(t, offset) {
   return out;
 }
 
-function createFmp4Remuxer() {
+// { audioOnly: true }: video tracks are skipped, the file gets the sound track only (.m4a).
+function createFmp4Remuxer({ audioOnly = false } = {}) {
   const tracks = {}; // kind -> track: at most one video and one audio track in the output
   const routes = {}; // source -> { trackId -> { track, scale, defaults } }
 
@@ -115,6 +116,7 @@ function createFmp4Remuxer() {
   function addInit(source, initBuf, pto = 0) {
     const route = (routes[source] = {});
     for (const info of readInit(initBuf)) {
+      if (audioOnly && info.kind === 'video') continue;
       const t = tracks[info.kind];
       if (t && t.source !== source) continue;
       if (t) {
@@ -204,6 +206,7 @@ function createFmp4Remuxer() {
 
   function buildHead() {
     const v = tracks.video, a = tracks.audio;
+    if (audioOnly && !(a && a.sizes.length)) throw new Error('i18n:errNoAudio');
     if (!(v && v.sizes.length) && !(a && a.sizes.length)) throw new Error('i18n:errNoSegments');
     // Each track's start in seconds: first shown sample, minus the stream's offset.
     const info = {};
@@ -257,7 +260,9 @@ function createFmp4Remuxer() {
         new Uint8Array(10), MATRIX, new Uint8Array(24), u32(order.length + 1));
       return box('moov', mvhd, ...traks);
     };
-    const ftyp = box('ftyp', str('isom'), u32(0x200), str('isom'), str('iso2'), str('mp41'));
+    const ftyp = audioOnly
+      ? box('ftyp', str('M4A '), u32(0), str('M4A '), str('isom'), str('iso2'), str('mp41'))
+      : box('ftyp', str('isom'), u32(0x200), str('isom'), str('iso2'), str('mp41'));
     const vBytes = v ? v.bytes : 0, aBytes = a ? a.bytes : 0;
     const headSize = ftyp.length + build({ video: 0, audio: 0 }).length + 16;
     const moov = build({ video: headSize, audio: headSize + vBytes });
@@ -273,4 +278,117 @@ function createFmp4Remuxer() {
   return { addInit, pushSegment, finish: buildHead };
 }
 
-if (typeof module !== 'undefined') module.exports = { createFmp4Remuxer, boxesIn, readInit };
+// Top-level boxes of a file on disk, read header by header: [{ type, start, end }].
+async function fileBoxes(file) {
+  const out = [];
+  let p = 0;
+  while (p + 8 <= file.size) {
+    const b = new Uint8Array(await file.slice(p, p + 16).arrayBuffer());
+    const dv = new DataView(b.buffer);
+    let size = dv.getUint32(0);
+    const type = String.fromCharCode(b[4], b[5], b[6], b[7]);
+    if (size === 1) size = read64(dv, 8);
+    else if (size === 0) size = file.size - p;
+    if (size < 8 || p + size > file.size) break;
+    out.push({ type, start: p, end: p + size });
+    p += size;
+  }
+  return out;
+}
+
+// The sound track of an MP4 file (Blob, File) as an .m4a: returns the Blob parts.
+// The sample bytes are slices of `file`, so they are not copied into memory.
+async function mp4SoundOnly(file) {
+  const top = await fileBoxes(file);
+  const moovBox = top.find((x) => x.type === 'moov');
+  if (!moovBox) throw new Error('i18n:errFormat');
+  const b = new Uint8Array(await file.slice(moovBox.start, moovBox.end).arrayBuffer());
+  const dv = new DataView(b.buffer);
+  const moov = boxesIn(b)[0];
+
+  // Fragmented MP4 (moof + mdat pairs): the fMP4 remuxer reads them.
+  if (child(b, moov, 'mvex')) {
+    const remuxer = createFmp4Remuxer({ audioOnly: true });
+    remuxer.addInit('main', b);
+    const parts = [];
+    for (let i = 0; i < top.length; i++) {
+      if (top[i].type !== 'moof') continue;
+      const end = top[i + 1] && top[i + 1].type === 'mdat' ? top[i + 1].end : top[i].end;
+      const out = remuxer.pushSegment('main', await file.slice(top[i].start, end).arrayBuffer(), top[i].start);
+      if (out.audio.length) parts.push(out.audio);
+    }
+    return [remuxer.finish().head, ...parts];
+  }
+
+  // Normal MP4: read the sample tables of the sound track.
+  const track = boxesIn(b, moov.body, moov.end).filter((x) => x.type === 'trak').find((t) => {
+    const hdlr = path(b, t, 'mdia', 'hdlr');
+    return hdlr && String.fromCharCode(...b.subarray(hdlr.body + 8, hdlr.body + 12)) === 'soun';
+  });
+  if (!track) throw new Error('i18n:errNoAudio');
+  const mdhd = path(b, track, 'mdia', 'mdhd');
+  const v1 = b[mdhd.body] === 1;
+  const timescale = dv.getUint32(mdhd.body + (v1 ? 20 : 12));
+  const stbl = path(b, track, 'mdia', 'minf', 'stbl');
+  const box_ = (type) => child(b, stbl, type);
+  const stsd = box_('stsd');
+  const entry = boxesIn(b, stsd.body + 8, stsd.end)[0];
+  if (!entry) throw new Error('i18n:errFormat');
+  if (entry.type === 'enca') throw new Error('i18n:errEncrypted');
+  // Sample sizes.
+  const stsz = box_('stsz') || box_('stz2');
+  if (!stsz || stsz.type !== 'stsz') throw new Error('i18n:errFormat');
+  const fixed = dv.getUint32(stsz.body + 4), count = dv.getUint32(stsz.body + 8);
+  const sizes = Array.from({ length: count }, (_, i) => fixed || dv.getUint32(stsz.body + 12 + 4 * i));
+  // Sample durations.
+  const durations = [];
+  const stts = box_('stts');
+  for (let i = 0, n = dv.getUint32(stts.body + 4); i < n; i++) {
+    const c = dv.getUint32(stts.body + 8 + 8 * i), d = dv.getUint32(stts.body + 12 + 8 * i);
+    for (let k = 0; k < c; k++) durations.push(d);
+  }
+  // Chunk offsets, and samples per chunk: where each run of samples is in the file.
+  const co = box_('stco') || box_('co64');
+  const big = co.type === 'co64';
+  const chunkOffsets = Array.from({ length: dv.getUint32(co.body + 4) }, (_, i) => (big ? read64(dv, co.body + 8 + 8 * i) : dv.getUint32(co.body + 8 + 4 * i)));
+  const stsc = box_('stsc');
+  const runs = Array.from({ length: dv.getUint32(stsc.body + 4) }, (_, i) => ({ first: dv.getUint32(stsc.body + 8 + 12 * i), per: dv.getUint32(stsc.body + 12 + 12 * i) }));
+  const slices = [];
+  let sample = 0, bytes = 0;
+  chunkOffsets.forEach((off, c) => {
+    let r = runs.length - 1;
+    while (r > 0 && runs[r].first > c + 1) r--;
+    let size = 0;
+    for (let k = 0; k < runs[r].per && sample < count; k++) size += sizes[sample++];
+    if (size) { slices.push(file.slice(off, off + size)); bytes += size; }
+  });
+  if (sample !== count) throw new Error('i18n:errFormat');
+  while (durations.length < count) durations.push(durations[durations.length - 1] || 1024);
+  durations.length = count;
+  const mediaDur = durations.reduce((x, y) => x + y, 0);
+  // Edit list: keep its start (AAC priming), so the sound starts where the player started it.
+  let mediaTime = 0;
+  const elst = path(b, track, 'edts', 'elst');
+  if (elst) {
+    const ver = b[elst.body], n = dv.getUint32(elst.body + 4), size = ver === 1 ? 20 : 12;
+    for (let i = 0, o = elst.body + 8; i < n; i++, o += size) {
+      const t = ver === 1 ? Number(dv.getBigInt64(o + 8)) : dv.getInt32(o + 4);
+      if (t >= 0) { mediaTime = t; break; }
+    }
+  }
+  const SCALE = 1000;
+  const movieDur = Math.round(((mediaDur - mediaTime) / timescale) * SCALE);
+  const ftyp = box('ftyp', str('M4A '), u32(0), str('M4A '), str('isom'), str('mp42'));
+  const build = (offset) => box('moov',
+    fullBox('mvhd', 0, 0, u32(0), u32(0), u32(SCALE), u32(movieDur), u32(0x00010000), u16(0x0100),
+      new Uint8Array(10), MATRIX, new Uint8Array(24), u32(2)),
+    trak({
+      id: 1, kind: 'audio', movieDur, timescale, mediaDur, edits: [{ dur: movieDur, mediaTime }],
+      sampleEntry: b.slice(entry.start, entry.end), durations, sizes, offset,
+    }));
+  const headSize = ftyp.length + build(0).length + 16;
+  const head = concatBytes([ftyp, build(headSize), Uint8Array.from([...u32(1), ...str('mdat'), ...u64(16 + bytes)])], headSize);
+  return [head, ...slices];
+}
+
+if (typeof module !== 'undefined') module.exports = { createFmp4Remuxer, boxesIn, readInit, mp4SoundOnly };

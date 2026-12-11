@@ -180,7 +180,8 @@ function readPeriod(el, periodBase, seconds, out) {
     // WebM streams cannot go into MP4 here. Use them only when there is nothing else.
     const mp4 = period[k].filter((r) => !/webm/i.test(r.mime));
     if (mp4.length) period[k] = mp4;
-    period[k].sort((a, b) => b.bw - a.bw);
+    // H.264 first, then best bit rate: video[0] is the default download, and it must play everywhere.
+    period[k].sort((a, b) => notH264(a.codecs) - notH264(b.codecs) || b.bw - a.bw);
   }
   return period;
 }
@@ -213,4 +214,23 @@ function sidxSegments(buf, url, indexRange) {
   return segments;
 }
 
-if (typeof module !== 'undefined') module.exports = { parseMpd, sidxSegments, isoSeconds, fillTemplate };
+// Video codec name from a CODECS / codecs value, for the quality menu. '' for H.264, which every player plays,
+// and for an unknown value. Other codecs (AV1, HEVC, VP9) do not play in some players (QuickTime, older PCs).
+function videoCodec(codecs) {
+  const c = (codecs || '').toLowerCase();
+  if (/(^|,)\s*(avc1|avc3)/.test(c)) return '';
+  if (/(^|,)\s*av01/.test(c)) return 'AV1';
+  if (/(^|,)\s*(dvh1|dvhe|dav1)/.test(c)) return 'Dolby Vision';
+  if (/(^|,)\s*(hvc1|hev1)/.test(c)) return 'HEVC';
+  if (/(^|,)\s*(vp09|vp9|vp08|vp8)/.test(c)) return 'VP9';
+  return '';
+}
+// True when the codecs value names a video codec that is not H.264.
+const notH264 = (codecs) => videoCodec(codecs) !== '';
+// True when the codecs value names sound that is not AAC (AC-3, E-AC-3, Opus): it cannot go into
+// every MP4 player, and TS streams with it cannot be saved as MP4 here.
+const notAac = (codecs) => /(^|,)\s*(ac-3|ec-3|ac-4|opus|flac|mp4a\.a[56])/i.test(codecs || '') && !/(^|,)\s*mp4a\.40/i.test(codecs || '');
+// HLS variant order: H.264 first, then AAC sound, then best bit rate. The first one is the default download.
+const variantOrder = (a, b) => notH264(a.codecs) - notH264(b.codecs) || notAac(a.codecs) - notAac(b.codecs) || b.bw - a.bw;
+
+if (typeof module !== 'undefined') module.exports = { parseMpd, sidxSegments, isoSeconds, fillTemplate, videoCodec, notH264, notAac, variantOrder };
