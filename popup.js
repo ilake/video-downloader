@@ -444,11 +444,15 @@ async function main() {
   const found = (await chrome.storage.session.get(key))[key] || [];
   // Sites that the network list cannot save on its own (sites.js): ask the page for its video.
   const site = await siteItem(tab).catch(() => null);
-  if (site) {
+  if (site?.item) {
     // Files from the site's video servers are the same video, or other videos on the page, often
     // without sound or without the Referer they need: hide them.
-    for (let i = found.length - 1; i >= 0; i--) if (found[i].kind === 'file' && site.cdn?.test(new URL(found[i].url).hostname)) found.splice(i, 1);
-    found.push(site);
+    for (let i = found.length - 1; i >= 0; i--) if (found[i].kind === 'file' && site.item.cdn?.test(new URL(found[i].url).hostname)) found.splice(i, 1);
+    found.push(site.item);
+  }
+  // Videos of other posts on the page (X): their id is in the file path.
+  for (const id of site?.hide || []) {
+    for (let i = found.length - 1; i >= 0; i--) if (new URL(found[i].url).pathname.includes('/' + id + '/') || new URL(found[i].url).pathname.includes('/' + id + '.')) found.splice(i, 1);
   }
   const items = await readDash(await readHls(found));
 
